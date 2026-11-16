@@ -97,4 +97,13 @@ interface LogService {
      * immutable merges (see [MergeEmptiness]). Fails if any id can't be resolved.
      */
     fun getEmptiness(commitIds: Collection<CommitId>): Result<Map<CommitId, Boolean>>
+
+    /**
+     * jj's elided-edge targets (jj-idea-5syz, GitHub #131): for each of [ids] that [scope] *excludes*, the nearest
+     * ancestors that [scope] includes - the commits jj draws a `~ (elided revisions)` edge to. Ids [scope] includes,
+     * or merely hasn't paged in yet, are absent; an excluded id with no included ancestor maps to an empty list.
+     * A failure to resolve the scope (e.g. a `revsets.log` that can't be read) yields an empty success, so the
+     * caller keeps today's NOT_LOADED stubs. Costs no jj call when [scope] is `all()`.
+     */
+    fun getElidedAncestors(scope: Revset, ids: Collection<ChangeId>): Result<Map<ChangeId, List<ChangeId>>>
 }

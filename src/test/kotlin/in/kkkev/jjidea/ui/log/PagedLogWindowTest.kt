@@ -126,6 +126,39 @@ class PagedLogWindowTest {
     }
 
     @Test
+    fun `a page that only repeats already-shown rows terminates the walk without duplicating them`() {
+        // jj-idea-5syz: jj's default revset keeps a commit and its immediate ancestors but not the ones between it
+        // and trunk. Trunk's parent is excluded, yet its in-revset ancestor was already loaded with page 1, so
+        // `base & ancestors(frontier)` returned that ancestor again on every page: never empty, never exhausted -
+        // the idle trickle looped forever, appending a duplicate row each time.
+        val window = PagedLogWindow(Expression("(builtin_log())"), pageSize = 500)
+        window.seed(listOf(ChangeId("work", "w"), ChangeId("trunk", "t")))
+
+        window.recordPage(
+            listOf(entry("work", "fork"), entry("trunk", "excluded"), entry("fork", "grand")),
+            complete = true
+        )
+        window.isExhausted shouldBe false // excluded + grand are pending
+
+        window.recordPage(listOf(entry("fork", "grand")), complete = true) // base & ancestors(excluded) = {fork}
+
+        window.isExhausted shouldBe true
+        window.entries.map { it.id.full } shouldContainExactly listOf("work", "trunk", "fork")
+    }
+
+    @Test
+    fun `a complete page drops frontier ids it did not return - they are outside the revset`() {
+        val window = PagedLogWindow(Expression("bookmarks()"), pageSize = 500)
+        window.seed(listOf(ChangeId("a", "a")))
+        window.recordPage(listOf(entry("a", "gone1", "gone2")), complete = true)
+        window.isPending(ChangeId("gone1", "gone1")) shouldBe true
+
+        window.recordPage(listOf(entry("b")), complete = true) // returned gone1's ancestry; gone2 absent -> excluded
+
+        window.isPending(ChangeId("gone2", "gone2")) shouldBe false
+    }
+
+    @Test
     fun `reset clears pages, frontier, and seed state so the window can be re-walked`() {
         val window = PagedLogWindow(Expression("all()"), pageSize = 10)
         window.seed(listOf(ChangeId("A", "A")))

@@ -180,7 +180,7 @@ class JujutsuGraphAndDescriptionRenderer(
                     }
                     null -> {
                         val target = model.entryFor(hovered.targetKey) ?: return@htmlString
-                        if (hovered.edge.elided) append("Revisions hidden by the current filter\n")
+                        if (hovered.edge.elided) append("Elided revisions (hidden by the filter or the log revset)\n")
                         val targetRow = edgeIndex(model).rowOf(hovered.targetKey)
                         appendSummary(target.description)
                         val way = if (hovered.direction == EdgeDirection.DOWN) "down" else "up"

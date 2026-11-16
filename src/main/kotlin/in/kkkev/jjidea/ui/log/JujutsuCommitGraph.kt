@@ -105,6 +105,58 @@ class CommitGraphBuilder {
     val incrementalOperationCount: Long get() = incrementalEngine.operationCount
 
     /**
+     * jj-idea-5syz: keys the incremental engine currently holds, and the elided (bridged) parents of its rows.
+     * Both track the engine exactly - replaced by [buildGraph]/[relayoutGraph], extended by [appendGraph],
+     * cleared by [resetIncremental] - so [GraphNode.elidedParents] survives every unfiltered path.
+     */
+    private val loadedKeys = HashSet<ChangeKey>()
+    private val elidedByKey = HashMap<ChangeKey, Set<ChangeKey>>()
+
+    /** Parent visits made by the last [remapExcluded] call - for the scale test. */
+    var remapOperationCount: Long = 0
+        private set
+
+    /**
+     * jj-idea-5syz (GitHub #131): re-points parents the log *revset* excludes (never loaded) at their [bridges] -
+     * the nearest in-revset ancestors jj draws a `~` edge to. A parent that is loaded, unbridged or bridged to
+     * nothing is left alone (so it still classifies NOT_LOADED and draws the stub). Bridge targets need not be
+     * loaded: the layout stubs them until their page arrives. A target that is already a direct parent is not
+     * marked elided. O(parent edges of [entries]).
+     */
+    private fun remapExcluded(
+        entries: List<GraphableEntry>,
+        isLoaded: (ChangeKey) -> Boolean,
+        bridges: Map<ChangeKey, List<ChangeKey>>
+    ): Pair<List<GraphEntry<ChangeKey>>, Map<ChangeKey, Set<ChangeKey>>> {
+        var ops = 0L
+        val elided = HashMap<ChangeKey, Set<ChangeKey>>()
+        val graphEntries = entries.map { entry ->
+            val parents = entry.parentKeys
+            ops += parents.size
+            if (bridges.isEmpty() || parents.all { isLoaded(it) || bridges[it].isNullOrEmpty() }) {
+                return@map GraphEntry(entry.key, parents)
+            }
+            val result = LinkedHashSet<ChangeKey>()
+            val viaBridge = LinkedHashSet<ChangeKey>()
+            val direct = parents.filterTo(HashSet()) { isLoaded(it) || bridges[it].isNullOrEmpty() }
+            for (parent in parents) {
+                if (parent in direct) {
+                    result += parent
+                    continue
+                }
+                for (target in bridges.getValue(parent)) {
+                    ops++
+                    if (result.add(target) && target !in direct) viaBridge += target
+                }
+            }
+            if (viaBridge.isNotEmpty()) elided[entry.key] = viaBridge
+            GraphEntry(entry.key, result.toList())
+        }
+        remapOperationCount = ops
+        return graphEntries to elided
+    }
+
+    /**
      * Build graph layout for [entries], with no filter concept - every unresolved parent is
      * classified [ParentState.NOT_LOADED] (see the two-arg overload for the filtered case).
      *
@@ -113,7 +165,10 @@ class CommitGraphBuilder {
      *   so entries from different repos whose ids coincidentally collide (e.g. the root commit's
      *   id) are never treated as the same graph node (jj-idea-1ra9).
      */
-    fun buildGraph(entries: List<GraphableEntry>): Map<ChangeKey, GraphNode> = buildGraph(entries, entries)
+    fun buildGraph(
+        entries: List<GraphableEntry>,
+        bridges: Map<ChangeKey, List<ChangeKey>> = emptyMap()
+    ): Map<ChangeKey, GraphNode> = buildGraph(entries, entries, bridges)
 
     /**
      * Build graph layout for the filtered/visible [entries], distinguishing a parent that's
@@ -123,13 +178,24 @@ class CommitGraphBuilder {
      * @param entries the visible/rendered subset to lay out (newest first)
      * @param allEntries the full loaded set [entries] was filtered from; pass the same list as
      *   [entries] when there's no filter
+     * @param bridges jj-idea-5syz: for each parent the log revset excludes, its nearest in-revset ancestors -
+     *   see [remapExcluded]
      */
-    fun buildGraph(entries: List<GraphableEntry>, allEntries: List<GraphableEntry>): Map<ChangeKey, GraphNode> =
+    fun buildGraph(
+        entries: List<GraphableEntry>,
+        allEntries: List<GraphableEntry>,
+        bridges: Map<ChangeKey, List<ChangeKey>> = emptyMap()
+    ): Map<ChangeKey, GraphNode> =
         log.measurePerf("graph-layout") { report ->
             report.count("rows", entries.size.toLong())
             var elided: Map<ChangeKey, Set<ChangeKey>> = emptyMap()
             val layout = if (entries === allEntries) {
-                val graphEntries = entries.map { GraphEntry(it.key, it.parentKeys) }
+                loadedKeys.clear()
+                entries.mapTo(loadedKeys) { it.key }
+                val (graphEntries, bridged) = remapExcluded(entries, loadedKeys::contains, bridges)
+                elidedByKey.clear()
+                elidedByKey += bridged
+                elided = bridged
                 // jj-idea-jnqi bugfix: the unfiltered layout runs on the incremental engine so a later
                 // appendGraph() call has a correct base to extend, instead of silently treating its first
                 // delta as the whole log (losing every previously-loaded row's GraphNode). Only for the
@@ -146,7 +212,11 @@ class CommitGraphBuilder {
                 val allIds = allEntries.mapTo(HashSet()) { it.key }
                 val visibleIds = entries.mapTo(HashSet()) { it.key }
                 val parentsByKey = allEntries.associate { it.key to it.parentKeys }
-                val remap = ElidedAncestors(entries.map { it.key }, parentsByKey::get) { it in visibleIds }
+                // jj-idea-5syz: an unloaded (revset-excluded) parent's own "parents" are its bridge targets
+                val remap = ElidedAncestors(
+                    entries.map { it.key },
+                    { parentsByKey[it] ?: bridges[it] }
+                ) { it in visibleIds }
                 report.count("elided-remap-operations", remap.operationCount)
                 elided = remap.elided
                 val graphEntries = entries.map { GraphEntry(it.key, remap.effectiveParents[it.key] ?: it.parentKeys) }
@@ -164,16 +234,28 @@ class CommitGraphBuilder {
      * at a layout cost of the changed rows plus about one checkpoint window instead of every loaded row;
      * see [IncrementalLayout.replace]. Same locking contract as [appendGraph].
      */
-    fun relayoutGraph(entries: List<GraphableEntry>): Map<ChangeKey, GraphNode> =
+    fun relayoutGraph(
+        entries: List<GraphableEntry>,
+        bridges: Map<ChangeKey, List<ChangeKey>> = emptyMap()
+    ): Map<ChangeKey, GraphNode> =
         log.measurePerf("graph-layout-replace") { report ->
             report.count("rows", entries.size.toLong())
-            val layout = incrementalEngine.replace(entries.map { GraphEntry(it.key, it.parentKeys) })
+            loadedKeys.clear()
+            entries.mapTo(loadedKeys) { it.key }
+            val (graphEntries, bridged) = remapExcluded(entries, loadedKeys::contains, bridges)
+            elidedByKey.clear()
+            elidedByKey += bridged
+            val layout = incrementalEngine.replace(graphEntries)
             report.count("operations", incrementalEngine.operationCount)
             layout.rows.associate { it.id to it.toGraphNode() }
         }
 
     /** Discards [appendGraph]'s accumulated state - see that field's doc. */
-    fun resetIncremental() = incrementalEngine.reset()
+    fun resetIncremental() {
+        incrementalEngine.reset()
+        loadedKeys.clear()
+        elidedByKey.clear()
+    }
 
     /**
      * Appends [delta] to the entries previously passed to [appendGraph] since the last
@@ -190,16 +272,23 @@ class CommitGraphBuilder {
      * rows), where the old choke point re-ran the whole passthrough/lane bookkeeping (and a
      * fresh `topologicalSort`) on every call.
      */
-    fun appendGraph(delta: List<GraphableEntry>): Map<ChangeKey, GraphNode> =
+    fun appendGraph(
+        delta: List<GraphableEntry>,
+        bridges: Map<ChangeKey, List<ChangeKey>> = emptyMap()
+    ): Map<ChangeKey, GraphNode> =
         log.measurePerf("graph-layout-append") { report ->
             report.count("delta", delta.size.toLong())
-            val graphEntries = delta.map { GraphEntry(it.key, it.parentKeys) }
+            delta.mapTo(loadedKeys) { it.key }
+            val (graphEntries, bridged) = remapExcluded(delta, loadedKeys::contains, bridges)
+            elidedByKey += bridged
             val layout = incrementalEngine.append(graphEntries)
             report.count("operations", incrementalEngine.operationCount)
             layout.rows.associate { it.id to it.toGraphNode() }
         }
 
-    private fun RowLayout<ChangeKey>.toGraphNode(elidedParents: Set<ChangeKey> = emptySet()) = GraphNode(
+    private fun RowLayout<ChangeKey>.toGraphNode(
+        elidedParents: Set<ChangeKey> = elidedByKey[id].orEmpty()
+    ) = GraphNode(
         lane = lane,
         parentLanes = parentLanes,
         childLanes = childLanes,

@@ -101,20 +101,27 @@ class PagedLogWindow(val baseRevset: Revset, val pageSize: Int = PAGE_ROWS) {
      * `PagedLogWindowContractTest`'s custom-revset case, which hung until it exhausted the JVM
      * heap before this fix.
      */
-    fun recordPage(page: List<LogEntry>) {
-        recordedPages.add(page)
-        if (page.isEmpty()) {
+    fun recordPage(page: List<LogEntry>, complete: Boolean = false) {
+        // jj-idea-5syz: a frontier id the revset excludes is never shown, so it stays in the frontier and every
+        // later page `base & (frontier | ancestors(frontier))` returns its already-shown in-revset ancestors
+        // again - a page that is never empty, so the empty-page rule above never fires and the walk (and the idle
+        // trickle) loops forever, appending duplicates. Only rows not seen before count as progress.
+        val fresh = page.filter { it.id !in shown }
+        recordedPages.add(fresh)
+        if (fresh.isEmpty()) {
             frontier = emptySet()
             return
         }
-        page.forEach { shown.add(it.id) }
+        fresh.forEach { shown.add(it.id) }
         val newFrontier = mutableSetOf<ChangeId>()
-        for (entry in page) {
+        for (entry in fresh) {
             for (parentId in entry.parentIds) {
                 if (parentId !in shown) newFrontier.add(parentId)
             }
         }
-        frontier = (frontier + newFrontier) - shown
+        // A [complete] page (fewer rows than its limit) is the whole of `base & (frontier | ancestors(frontier))`, so
+        // a frontier id it didn't return is not in the revset at all: drop it instead of re-asking about it forever.
+        frontier = (if (complete) newFrontier else frontier + newFrontier) - shown
     }
 
     /**

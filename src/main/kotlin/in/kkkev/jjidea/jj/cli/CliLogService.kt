@@ -144,6 +144,53 @@ class CliLogService(private val repo: JujutsuRepository) : LogService {
         return getLog(logTemplates.commitIdEmptyTemplate, revset).map { rows -> rows.toMap() }
     }
 
+    override fun getElidedAncestors(scope: Revset, ids: Collection<ChangeId>): Result<Map<ChangeId, List<ChangeId>>> {
+        if (ids.isEmpty()) return Result.success(emptyMap())
+        val resolved = resolveScope(scope) ?: return Result.success(emptyMap())
+        if (resolved == "all()" || resolved == "::") return Result.success(emptyMap())
+        val distinct = ids.distinct()
+        // Step 1: which parents does the scope actually exclude (vs. just not paged in yet)?
+        val excluded = LinkedHashSet<ChangeId>()
+        for (chunk in distinct.chunked(CLASSIFY_CHUNK)) {
+            val revset = Expression("(${chunk.joinToString(" | ") { "present($it)" }}) ~ ($resolved)")
+            excluded += getChangeIds(revset, quiet = true).getOrElse { return Result.failure(it) }
+        }
+        if (excluded.isEmpty()) return Result.success(emptyMap())
+        // Step 2: each excluded id's nearest in-scope ancestors, capped so a wide frontier can't make one huge call.
+        val capped = excluded.take(BRIDGE_TOTAL_CAP)
+        val result = LinkedHashMap<ChangeId, List<ChangeId>>()
+        for (chunk in capped.chunked(BRIDGE_CHUNK)) {
+            val heads = chunk.map { "heads(($resolved) & ::present($it))" }
+            val marker = logTemplates.stringField(
+                chunk.indices.joinToString(" ++ ") { i ->
+                    """if(self.contained_in(${quoteRevsetString(heads[i])}), "$i,", "")"""
+                }
+            )
+            val template = logTemplate(logTemplates.changeId, marker) {
+                logTemplates.changeId.take(it) to
+                    marker.take(it)
+            }
+            val rows = getLog(template, Expression(heads.joinToString(" | ")), quiet = true)
+                .getOrElse { return Result.failure(it) }
+            val byIndex = HashMap<Int, MutableList<ChangeId>>()
+            for ((target, indices) in rows) {
+                indices.split(',').mapNotNull { it.toIntOrNull() }.forEach {
+                    byIndex.getOrPut(it) { ArrayList() } +=
+                        target
+                }
+            }
+            chunk.forEachIndexed { i, id -> result[id] = byIndex[i].orEmpty() }
+        }
+        return Result.success(result)
+    }
+
+    /** [scope] as revset text; [Revset.Default] is jj's `revsets.log` config, or null when that can't be read. */
+    private fun resolveScope(scope: Revset): String? = when (scope) {
+        Revset.Default -> (executor.configGet("revsets.log") as? CommandExecutor.CommandResult.Success)
+            ?.stdout?.trim()?.takeIf { it.isNotEmpty() }
+        else -> scope.toString()
+    }
+
     override fun getBookmarks() = getRefs("bookmark", logTemplates.bookmarkListTemplate) {
         executor.bookmarkList(it)
     }
@@ -670,6 +717,15 @@ class CliLogService(private val repo: JujutsuRepository) : LogService {
     companion object {
         private const val FIELD_SEPARATOR = "\u0000" // Null byte
         private const val TEMPLATE_EVALUATION_FAILURE = "Failed to evaluate revset"
+
+        /** [getElidedAncestors]: ids per classify call (~22 KB of argv, far below Linux's 128 KB per-arg cap). */
+        const val CLASSIFY_CHUNK = 500
+
+        /** [getElidedAncestors]: excluded ids per bridge call - each costs one `heads(R & ::e)` walk in jj. */
+        const val BRIDGE_CHUNK = 64
+
+        /** [getElidedAncestors]: excluded ids bridged per invocation; the rest keep their stub. */
+        const val BRIDGE_TOTAL_CAP = 256
 
         /**
          * Repo paths whose jj backend cannot evaluate the pushed-ancestor revset

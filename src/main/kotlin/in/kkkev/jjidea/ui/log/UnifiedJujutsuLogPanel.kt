@@ -75,6 +75,9 @@ class UnifiedJujutsuLogPanel(project: Project, val config: LogWindowConfig) :
      */
     private var fullGraphNodes: Map<ChangeKey, GraphNode> = emptyMap()
 
+    /** jj-idea-5syz: revset-elision bridges [fullGraphNodes] was laid out with, reused when a filter re-lays out. */
+    private var elidedBridges: Map<ChangeKey, List<ChangeKey>> = emptyMap()
+
     // Bookmarks panel (jj-idea-b2ae / GitHub #48): hosted in an outer splitter to the left of the
     // table+details area, git4idea-Branches-dashboard style. Visibility is per-window
     // (config.bookmarksPanelVisible, default expanded — matches rootGutterExpanded's default);
@@ -319,7 +322,7 @@ class UnifiedJujutsuLogPanel(project: Project, val config: LogWindowConfig) :
             if (filtered.size == model.getAllEntries().size) {
                 fullGraphNodes
             } else {
-                graphBuilder.buildGraph(filtered, model.getAllEntries())
+                graphBuilder.buildGraph(filtered, model.getAllEntries(), elidedBridges)
             }
         logTable.updateGraph(graph)
     }
@@ -389,6 +392,7 @@ class UnifiedJujutsuLogPanel(project: Project, val config: LogWindowConfig) :
         // Store the full-set graph before setEntries() so refreshDisplayedGraph() can reuse it
         // immediately when no filter is active.
         fullGraphNodes = newData.graphNodes
+        elidedBridges = newData.elidedBridges
         logTable.setEntries(newData.entries, newData.filterMatches)
         // Rebuild immediately (no debounce) to handle any filter that was restored from config
         // before the first load, and to replace any graph from a previous load.

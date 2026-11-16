@@ -139,6 +139,27 @@ later upgrade a `HIDDEN` edge's tooltip into a real remapped connector, without 
 built above. Its own session, whenever. (Previously this document argued hlu3 and xi58 shared
 plumbing and should be sequenced together — that was true of the superseded approach, not this one.)
 
+### Log-revset elision (`jj-idea-5syz`, GitHub #131)
+
+A parent the log *revset* excludes (jj's default `revsets.log` keeps only a couple of generations below immutable
+heads plus `trunk()`) is never loaded, so it classified `NOT_LOADED` and drew a stub where `jj log` draws `~`.
+`ElidedAncestors` could not help: it only bridges *loaded* hidden rows, and only ran on the filtered path.
+
+`LogService.getElidedAncestors(scope, ids)` asks jj for the truth: step 1 classifies which parents the scope really
+excludes (`ids ~ scope`, so parents merely not paged in yet are left alone); step 2 returns each excluded parent's
+nearest in-scope ancestors (`heads(scope & ::e)`, with a `contained_in` marker per id in the template). `scope`
+for `Revset.Default` is `jj config get revsets.log`; `all()` (the shipped default) costs no jj call.
+`UnifiedJujutsuLogDataLoader.resolveBridges` runs it at merge time, once per unresolved parent per generation
+(reset by `loadCommits`, `forceRefresh` and a revset change), and `CommitGraphBuilder` rewrites those parents to
+the bridge targets on **every** path (`buildGraph`, `appendGraph`, `relayoutGraph`, and the filtered one via
+`ElidedAncestors`' `parentsOf`) and keeps `GraphNode.elidedParents` across appends. A target need not be loaded: the
+layout stubs it until its page arrives, and `chaseBaseStubs` pages towards it (the paging frontier holds the
+excluded parent, never the target).
+
+Known gaps: bridges are computed against the base revset, not a compiled filter revset (`jj-idea-ehwm.3`); a row
+loaded by an on-demand expansion that sits strictly inside a gap without loading its excluded parent shows as an
+extra head; at most 256 excluded parents are bridged per call (the rest keep the stub).
+
 ## Scale (per contributing.md § Performance & Scale)
 
 - Classification: no new pass — a branch inside `LayoutCalculator`'s existing per-parent loop.

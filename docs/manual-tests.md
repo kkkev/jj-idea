@@ -251,7 +251,7 @@ Operation-specific drops are under MT-DND.
 Use FX-STRESS with Settings → Version Control → Jujutsu → Log Limit set to 200 so several branches fall out of view, then apply an author or date filter to shrink the visible set further.
 
 - [ ] Tree lines never cross over unrelated commits or share a lane
-- [ ] A commit whose parent is beyond the log limit (not loaded at all) shows a **faded straight line** down from its circle instead of a connector. A commit whose parent is loaded but hidden by the active filter shows a **wiggly line** instead, but only when that hidden parent has no visible ancestor at all; otherwise it is joined to its nearest visible ancestor by a full-length wavy edge (see below)
+- [ ] A commit whose parent is beyond the log limit (not loaded at all) shows a **faded straight line** down from its circle instead of a connector (not for a parent the log *revset* excludes: see "Log revset elision" below). A commit whose parent is loaded but hidden by the active filter shows a **wiggly line** instead, but only when that hidden parent has no visible ancestor at all; otherwise it is joined to its nearest visible ancestor by a full-length wavy edge (see below)
 - [ ] A merge with one loaded parent and one unresolved parent shows its real connector plus a stub in its own lane, joined to the commit circle by a short diagonal (faded when not loaded, wiggly when hidden). Clearing the filter restores the graph immediately, without a manual Refresh
 
 #### Elided edges in a filtered log (GitHub #131)
@@ -259,7 +259,8 @@ Use FX-STRESS with Settings → Version Control → Jujutsu → Log Limit set to
 Reuse FX-STRESS with `WITH_REMOTE=1`.
 
 - [ ] With the search box in revset mode, filter `main | @ | remote_bookmarks()`: `@` and `main` are joined by a **wavy** edge in the lane colour (vertical stretches wave; the diagonals into and out of a commit are straight), not left as unrelated rows. Edges between directly adjacent visible commits stay solid
-- [ ] Hovering a wavy edge shows "Revisions hidden by the current filter" followed by the target and row distance; clicking a long one navigates to the ancestor row
+- [ ] Hovering a wavy edge shows "Elided revisions (hidden by the filter or the log revset)" followed by the target and row distance; clicking a long one navigates to the ancestor row
+- [ ] **Log revset elision** (jj-idea-5syz): clear Settings → Log revset (jj's default `revsets.log`), or set `present(@) | ancestors(immutable_heads().., 2) | present(trunk())`, on a repo whose trunk is well ahead of where your work forks off it (e.g. FX-STRESS `WITH_REMOTE=1`). Compare with `jj log`: wherever it draws `~ (elided revisions)`, the plugin draws a **wavy** edge from the child to the ancestor, with no faded stub. Scrolling to load more pages and Refresh keep those edges; changing the revset in Settings recomputes them
 - [ ] An author filter that hides a commit in the middle of a branch joins its child to the nearest remaining ancestor by a wavy edge; a merge with one hidden parent shows one solid and one wavy edge
 - [ ] Hiding every ancestor of a commit (filter to just that commit) leaves the short wiggly stub that ends at nothing, not a full-length wavy edge to another row
 - [ ] Clicking a faded stub to load more rows while the filter is active recomputes wavy edges for the new rows (none stale, none missing); clearing the filter removes all wavy edges
