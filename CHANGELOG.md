@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Filter "»" menu opened on hover and stayed open**: when the filter chips don't fit, the overflow "»" is now click-only and lists just the hidden filters; choosing one opens its dropdown under the "»". Hovering chips beside a hidden one no longer opens anything, and an applied filter is never hidden in favour of an unapplied, narrower one. ([#171](https://github.com/kkkev/jj-idea/issues/171))
+- **Scope popup: Enter did nothing**: pressing Enter in the Scope popup now applies the revset even when a completion list was shown earlier. A revset jj rejects also shows the red outline again, not just the hover message. ([#172](https://github.com/kkkev/jj-idea/issues/172))
 - **Annotate tooltip shows the full description**: hovering a line in the Annotate gutter now shows the change's whole commit message (body and trailers, with links), not just its first line. ([#161](https://github.com/kkkev/jj-idea/issues/161))
 - **Search box text kept its old colour after a light/dark switch**: with a revset-capable search box open (the log's, or a commit picker's), switching the IDE theme left typed text black on a dark background. It now follows the theme.
 - **Annotation click sometimes did nothing**: clicking an annotation to jump to its change in the log was silently ignored after a refresh that found nothing new (for example a file-watcher refresh), and kept being ignored until the log was reloaded. The click now selects the change. ([#140](https://github.com/kkkev/jj-idea/issues/140))

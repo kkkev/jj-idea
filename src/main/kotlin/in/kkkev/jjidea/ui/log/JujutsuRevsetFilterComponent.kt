@@ -22,7 +22,9 @@ import `in`.kkkev.jjidea.util.runInBackground
 import `in`.kkkev.jjidea.util.runLater
 import java.awt.BorderLayout
 import java.awt.FlowLayout
+import java.awt.event.KeyEvent
 import javax.swing.Icon
+import javax.swing.JComponent
 import javax.swing.JPanel
 
 /**
@@ -100,7 +102,7 @@ class JujutsuRevsetFilterComponent(
         notifyFilterChanged()
     }
 
-    override fun showPopup() {
+    override fun showPopup(anchor: JComponent) {
         val panel = EditPanel()
         val popup = JBPopupFactory.getInstance()
             .createComponentPopupBuilder(panel, panel.preferredFocus)
@@ -109,10 +111,11 @@ class JujutsuRevsetFilterComponent(
             .setFocusable(true)
             .setCancelOnClickOutside(true)
             .setCancelKeyEnabled(true)
+            .setKeyEventHandler { panel.handleEnterKey(it) }
             .createPopup()
         panel.popup = popup
         panel.installValidator(popup)
-        popup.showUnderneathOf(this)
+        popup.showUnderneathOf(anchor)
     }
 
     /** Runs [validateRevsetFilter] in the background for [revset] and applies [onValidated] on EDT. */
@@ -167,6 +170,8 @@ class JujutsuRevsetFilterComponent(
         fun installValidator(parent: JBPopup) {
             validator = ComponentValidator(parent).installOn(searchField.editorField)
         }
+
+        fun handleEnterKey(e: KeyEvent) = searchField.handleEnterKey(e)
 
         val preferredFocus get() = searchField.focusTarget
 

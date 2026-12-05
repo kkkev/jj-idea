@@ -308,7 +308,7 @@ abstract class CommitTablePanel<D>(
     /**
      * Create the filter action toolbar (Root, Reference, Author, Date, Paths). Backed by an
      * [ActionToolbar] using [FilterPriorityLayoutStrategy] so filters that no longer fit the
-     * available width collapse into the standard "»" overflow popup — hiding unapplied filters
+     * available width collapse into a click-only "»" menu ([FilterOverflowButton]) — hiding unapplied filters
      * before applied ones, without reordering whatever stays visible — rather than being pushed
      * off-screen and becoming completely unreachable.
      */
@@ -363,7 +363,8 @@ abstract class CommitTablePanel<D>(
         filters += dateFilterComponent
         // Note: Paths filter is omitted in unified mode as it requires a single root
 
-        val group = BackgroundActionGroup(*filters.map { FilterComponentAction(it) }.toTypedArray())
+        val group =
+            BackgroundActionGroup(*filters.map { FilterComponentAction(it) }.toTypedArray(), FilterOverflowAction())
         val toolbar = ActionManager.getInstance().createActionToolbar("JujutsuLogFilters", group, true).apply {
             targetComponent = this@CommitTablePanel
             layoutStrategy = FilterPriorityLayoutStrategy
@@ -374,7 +375,7 @@ abstract class CommitTablePanel<D>(
     /**
      * Wraps a [JujutsuFilterComponent] as a toolbar action so it can participate in
      * [FilterPriorityLayoutStrategy] overflow: clicking it (whether shown inline or selected from
-     * the "»" popup once collapsed) opens the filter's own selection popup.
+     * the "»" menu once collapsed) opens the filter's own selection popup.
      */
     private class FilterComponentAction(private val component: JujutsuFilterComponent) :
         AnAction(),

@@ -8,6 +8,7 @@ import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonShortcuts
 import com.intellij.openapi.actionSystem.ShortcutSet
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.HighlighterColors
 import com.intellij.openapi.editor.colors.CodeInsightColors
 import com.intellij.openapi.editor.colors.EditorColorsListener
@@ -42,10 +43,7 @@ import java.awt.BorderLayout
 import java.awt.Component
 import java.awt.Cursor
 import java.awt.Dimension
-import java.awt.event.FocusAdapter
-import java.awt.event.FocusEvent
-import java.awt.event.MouseAdapter
-import java.awt.event.MouseEvent
+import java.awt.event.*
 import javax.swing.JComponent
 import javax.swing.JPanel
 
@@ -272,11 +270,13 @@ class RevsetTextField(
      * Shows [message] as a tooltip, and as a red outline when [showOutline] (null clears both). With a
      * jj-reported 1-based [position] in this field's own text, also underlines the token there. The
      * outline goes on the editor field, whose border paints it; callers that draw their own error
-     * decoration (a wrapper border, a validation balloon) pass `showOutline = false`.
+     * decoration (a wrapper border, a validation balloon) pass `showOutline = false`, and the outline is left untouched.
      */
     fun setError(message: String?, position: Pair<Int, Int>? = null, showOutline: Boolean = true) {
         clearSquiggle()
-        editorField.putClientProperty("JComponent.outline", if (message != null && showOutline) "error" else null)
+        // With showOutline off the outline belongs to the caller (e.g. a ComponentValidator), which has
+        // usually just set it: clearing it here would erase it.
+        if (showOutline) editorField.putClientProperty("JComponent.outline", if (message != null) "error" else null)
         toolTipText = message
         if (message != null && position != null) addSquiggle(position.first, position.second)
         editorField.repaint()
@@ -352,10 +352,12 @@ class RevsetTextField(
 
     private fun installKeys(editor: EditorEx, multiline: Boolean) {
         // Enter and Escape must still act on a showing completion popup, so they only fire without one.
+        // An active lookup with no items is a leftover (e.g. after a completion was accepted) that
+        // swallows nothing, so it must not disable them (jj-idea-qhnc, GitHub #172).
         fun register(shortcuts: ShortcutSet, handler: () -> (() -> Unit)?) {
             object : DumbAwareAction() {
                 override fun update(e: AnActionEvent) {
-                    e.presentation.isEnabled = handler() != null && LookupManager.getActiveLookup(editor) == null
+                    e.presentation.isEnabled = handler() != null && !completionShowing(editor)
                 }
 
                 override fun actionPerformed(e: AnActionEvent) {
@@ -369,6 +371,21 @@ class RevsetTextField(
             register(CommonShortcuts.getMoveUp()) { onUp }
             register(CommonShortcuts.getMoveDown()) { onDown }
         }
+    }
+
+    private fun completionShowing(editor: Editor) =
+        LookupManager.getActiveLookup(editor)?.items?.isNotEmpty() == true
+
+    /**
+     * For a popup that hosts this field: runs [onEnter] for a plain Enter when no completion list is
+     * showing, whatever the platform's action dispatch inside the popup does. True when it consumed the key.
+     */
+    fun handleEnterKey(e: KeyEvent): Boolean {
+        val editor = editorEx
+        val plainEnter = e.id == KeyEvent.KEY_PRESSED && e.keyCode == KeyEvent.VK_ENTER && e.modifiersEx == 0
+        val handler = onEnter.takeIf { plainEnter && editor != null && !completionShowing(editor) }
+        handler?.invoke()
+        return handler != null
     }
 
     /** One `jj config list` per repo per focus gain, off the EDT; never per keystroke. */

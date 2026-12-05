@@ -29,7 +29,7 @@ import javax.swing.border.Border
  * - Value in label color when filter is active (e.g., "Bookmark: master")
  * - Dropdown arrow icon when no filter, X icon when filter is active
  */
-abstract class JujutsuFilterComponent(private val displayName: String) : JBPanel<JujutsuFilterComponent>(null) {
+abstract class JujutsuFilterComponent(val displayName: String) : JBPanel<JujutsuFilterComponent>(null) {
     companion object {
         // Base values that will be scaled via JBUI.scale() for HiDPI support
         private const val GAP_BEFORE_ARROW_BASE = 3
@@ -207,11 +207,15 @@ abstract class JujutsuFilterComponent(private val displayName: String) : JBPanel
 
     /**
      * Opens this filter's selection popup. Used when this component is invoked as a toolbar
-     * action, including from the "»" overflow popup once it no longer fits the toolbar width.
+     * action, including from the "»" overflow menu once it no longer fits the toolbar width, where
+     * [anchor] is the chevron (this chip has no on-screen position while hidden).
      */
-    fun openPopup() {
-        if (isEnabled) showPopup()
+    fun openPopup(anchor: JComponent = this) {
+        if (isEnabled) showPopup(anchor)
     }
+
+    /** The chip's current value for a list of filters (e.g. the overflow menu); blank when none is applied. */
+    val valueText: String get() = if (isActive) getCurrentText() else ""
 
     /**
      * Add a change listener that will be notified when the filter changes.
@@ -292,9 +296,9 @@ abstract class JujutsuFilterComponent(private val displayName: String) : JBPanel
      * overrides this to show its own text-entry popup instead (jj-idea-vqpn, GitHub #116) — a
      * revset doesn't fit a fixed action list, and needs Enter-to-apply plus inline error text.
      */
-    protected open fun showPopup() {
+    protected open fun showPopup(anchor: JComponent = this) {
         val popup = createPopupMenu()
-        popup.showUnderneathOf(this)
+        popup.showUnderneathOf(anchor)
     }
 
     private fun createPopupMenu(): ListPopup = JBPopupFactory.getInstance().createActionGroupPopup(

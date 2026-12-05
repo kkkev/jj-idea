@@ -21,6 +21,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import java.awt.event.FocusEvent
+import java.awt.event.KeyEvent
 import java.awt.event.MouseEvent
 
 /** jj-idea-ehwm.7: the shared revset input - highlighting, error squiggle and history. */
@@ -86,6 +87,16 @@ class RevsetTextFieldTest {
     fun `a multiline field has the border that paints the error outline too`() {
         field().editor().scrollPane.border.shouldBeInstanceOf<DarculaEditorTextFieldBorder>()
         field(multiline = true).editor().scrollPane.border.shouldBeInstanceOf<DarculaEditorTextFieldBorder>()
+    }
+
+    @Test
+    fun `an error that leaves the outline to the caller does not erase one the caller set`() {
+        val field = field(text = "heads(")
+        field.editorField.putClientProperty("JComponent.outline", "error")
+
+        field.setError("bad revset", 1 to 6, showOutline = false)
+
+        field.editorField.getClientProperty("JComponent.outline") shouldBe "error"
     }
 
     @Test
@@ -241,5 +252,38 @@ class RevsetTextFieldTest {
 
         field.text shouldBe ""
         field.clearButton.isVisible shouldBe false
+    }
+
+    private fun enterKey(field: RevsetTextField, id: Int = KeyEvent.KEY_PRESSED, modifiers: Int = 0) =
+        KeyEvent(field.editorField, id, 0L, modifiers, KeyEvent.VK_ENTER, '\n')
+
+    @Test
+    fun `a plain Enter press runs onEnter when no completion is showing (jj-idea-qhnc)`() {
+        val field = field(text = "mine()")
+        var entered = 0
+        field.onEnter = { entered++ }
+
+        field.handleEnterKey(enterKey(field)) shouldBe true
+
+        entered shouldBe 1
+    }
+
+    @Test
+    fun `other keys and modified Enter are left alone`() {
+        val field = field(text = "mine()")
+        var entered = 0
+        field.onEnter = { entered++ }
+
+        field.handleEnterKey(enterKey(field, KeyEvent.KEY_RELEASED)) shouldBe false
+        field.handleEnterKey(enterKey(field, modifiers = KeyEvent.SHIFT_DOWN_MASK)) shouldBe false
+
+        entered shouldBe 0
+    }
+
+    @Test
+    fun `without an onEnter handler Enter is not consumed`() {
+        val field = field()
+
+        field.handleEnterKey(enterKey(field)) shouldBe false
     }
 }
