@@ -197,6 +197,13 @@ Ship an operation-count test for the edge index, following `LayoutCalculatorTest
   MT-LOG-FILTER (the `HIDDEN` path), MT-LOG-REFRESH § Paged log loading.
 - Not preview-gated — the stub it corrects already ships GA.
 
+## Transitive reduction (jj-idea-a5lo, GitHub #167)
+
+After the remap, `ElidedAncestors` drops any elided edge whose target is also reachable through another of the
+node's parents (jj's `remove_transitive_edges`). Without it, a hidden region forking from many visible ancestors
+produced one long lane per fork. Direct edges are never dropped. The walk is bounded by the farthest target's
+row and a 10k-visit cap per node; hitting the cap only keeps extra edges. Not applied to revset-excluded bridges.
+
 ## Superseded approach
 
 This document previously recommended, for `jj-idea-xi58`, extending hlu3's remap with a **targeted

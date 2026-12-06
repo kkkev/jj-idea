@@ -13,6 +13,14 @@ package `in`.kkkev.jjidea.ui.log.graph
  * an explicit stack - no recursion, so a very long hidden chain can't overflow - and doesn't rely on
  * [parentsOf] being topologically ordered. O(nodes + edges) visits, plus the set unions of merge-rich
  * hidden regions (each bounded by the number of visible nodes; size 1 on linear history).
+ *
+ * jj-idea-a5lo (GitHub #167): a hidden region can fan out to many visible ancestors, nearly all of them
+ * ancestors of the node's other parents - each would become a long parallel lane. Like jj's
+ * `remove_transitive_edges`, an elided edge whose target is reachable through another parent is dropped.
+ * Direct (solid) edges are never dropped. The reachability walk is bounded by the farthest elided target's
+ * row and by [MAX_REDUCTION_VISITS] per node (running out only keeps more edges - never fewer than needed).
+ * Not applied to the revset-excluded bridges in `CommitGraphBuilder.remapExcluded`: jj already reduces those
+ * per edge, and their targets may be unloaded so reachability can't be tested.
  */
 class ElidedAncestors<I : Any>(
     visible: List<I>,
@@ -61,8 +69,56 @@ class ElidedAncestors<I : Any>(
             effective[node] = result.toList()
             if (viaHidden.isNotEmpty()) elidedByNode[node] = viaHidden
         }
+        reduceTransitive(visible, effective, elidedByNode)
         effectiveParents = effective
         elided = elidedByNode
+    }
+
+    /** Drops elided edges whose target is also reachable through another of the node's parents. */
+    private fun reduceTransitive(
+        visible: List<I>,
+        effective: MutableMap<I, List<I>>,
+        elidedByNode: MutableMap<I, Set<I>>
+    ) {
+        if (elidedByNode.isEmpty()) return
+        val rowOf = HashMap<I, Int>(visible.size * 2)
+        visible.forEachIndexed { index, node -> rowOf[node] = index }
+        for (node in elidedByNode.keys.toList()) {
+            val parents = effective.getValue(node)
+            if (parents.size < 2) continue
+            val candidates = elidedByNode.getValue(node)
+            // Parents sit at larger rows (newest first); anything past the farthest candidate can't reach one.
+            val bound = candidates.maxOf { rowOf[it] ?: Int.MAX_VALUE }
+            val redundant = HashSet<I>()
+            val visited = HashSet<I>()
+            val stack = ArrayDeque<I>()
+            var budget = MAX_REDUCTION_VISITS
+            for (parent in parents) {
+                if (isVisible(parent)) stack.addLast(parent)
+            }
+            // Start from the parents themselves but only mark what lies strictly above them.
+            while (stack.isNotEmpty() && budget > 0 && redundant.size < candidates.size) {
+                val current = stack.removeLast()
+                budget--
+                operationCount++
+                val next = effective[current] ?: parentsOf(current).orEmpty()
+                for (ancestor in next) {
+                    if (!isVisible(ancestor)) continue
+                    if (ancestor in candidates) redundant += ancestor
+                    if ((rowOf[ancestor] ?: Int.MAX_VALUE) <= bound && visited.add(ancestor)) {
+                        stack.addLast(ancestor)
+                    }
+                }
+            }
+            if (redundant.isEmpty()) continue
+            effective[node] = parents.filter { it !in redundant }
+            val kept = candidates.filterTo(LinkedHashSet()) { it !in redundant }
+            if (kept.isEmpty()) elidedByNode.remove(node) else elidedByNode[node] = kept
+        }
+    }
+
+    private companion object {
+        const val MAX_REDUCTION_VISITS = 10_000
     }
 
     /** The nearest visible ancestors above the hidden [start], memoised per hidden node. */
