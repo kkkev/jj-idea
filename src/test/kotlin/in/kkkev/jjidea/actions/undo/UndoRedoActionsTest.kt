@@ -1,5 +1,7 @@
 package `in`.kkkev.jjidea.actions.undo
 
+import `in`.kkkev.jjidea.actions.RepoChoice
+import `in`.kkkev.jjidea.actions.chooseRepo
 import `in`.kkkev.jjidea.jj.CommandExecutor
 import `in`.kkkev.jjidea.jj.CommandExecutor.CommandResult.Success.Irreversible.Reason.READ_ONLY
 import `in`.kkkev.jjidea.jj.JujutsuRepository

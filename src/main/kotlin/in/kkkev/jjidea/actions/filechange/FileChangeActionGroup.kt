@@ -70,6 +70,7 @@ fun fileChangeActionGroup(): DefaultActionGroup {
     group.addSeparator()
 
     // Squash/split actions — self-filter based on entry mutability
+    group.add(ManagedActions["Jujutsu.CommitFiles"])
     group.add(ManagedActions["Jujutsu.SquashFiles"])
     group.add(ManagedActions["Jujutsu.SquashIntoFiles"])
     group.add(ManagedActions["Jujutsu.SplitFiles"])

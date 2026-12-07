@@ -29,6 +29,7 @@ import `in`.kkkev.jjidea.jj.LogEntry
 import `in`.kkkev.jjidea.jj.remoteEntriesFor
 import `in`.kkkev.jjidea.jj.stateModel
 import `in`.kkkev.jjidea.ui.common.JujutsuIcons
+import `in`.kkkev.jjidea.ui.split.SplitMode
 import java.awt.Component
 import java.awt.Point
 import java.net.URI
@@ -113,8 +114,10 @@ object JujutsuLogContextMenuActions {
         add(squashIntoAction(uniqueRepo?.takeIf { squashIntoSrcs.isNotEmpty() }, squashIntoSrcs))
         add(squashFromAction(entry?.takeIf { !it.immutable }))
         add(squashIntoImmutableParentAction(project, entry))
+        // `jj commit` only acts on the working copy (no -r)
+        add(commitAction(project, entry?.takeIf { it.isWorkingCopy }))
         add(splitAction(project, entry?.takeIf { !it.immutable }))
-        add(splitAction(project, entry?.takeIf { !it.immutable }, newParent = true))
+        add(splitAction(project, entry?.takeIf { !it.immutable }, SplitMode.NEW_PARENT))
 
         addSeparator()
         add(createBookmarkAction(entry))

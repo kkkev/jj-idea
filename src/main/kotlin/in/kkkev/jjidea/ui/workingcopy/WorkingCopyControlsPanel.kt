@@ -13,9 +13,11 @@ import `in`.kkkev.jjidea.JujutsuBundle
 import `in`.kkkev.jjidea.actions.bookmark.advanceClosestBookmarkAction
 import `in`.kkkev.jjidea.actions.bookmark.createBookmarkAction
 import `in`.kkkev.jjidea.actions.change.abandonChangeAction
+import `in`.kkkev.jjidea.actions.change.commitAction
 import `in`.kkkev.jjidea.actions.change.splitAction
 import `in`.kkkev.jjidea.actions.change.squashAction
 import `in`.kkkev.jjidea.actions.change.squashableEntry
+import `in`.kkkev.jjidea.actions.filePaths
 import `in`.kkkev.jjidea.actions.requestDescription
 import `in`.kkkev.jjidea.actions.saveDescriptionToHistory
 import `in`.kkkev.jjidea.actions.tag.setTagAction
@@ -219,6 +221,17 @@ class WorkingCopyControlsPanel(private val project: Project) : JPanel(BorderLayo
         group.add(newChangeAction())
         group.add(
             stableAction(
+                JujutsuBundle.message("log.action.commit"),
+                JujutsuBundle.message("log.action.commit.tooltip"),
+                AllIcons.Actions.Commit,
+                isEnabled = { currentWorkingCopy() != null },
+                // The tool window publishes the changes tree's selection as VcsDataKeys.CHANGES;
+                // nothing selected means "commit everything".
+                delegate = { commitAction(project, currentWorkingCopy(), it.filePaths.toSet()) }
+            )
+        )
+        group.add(
+            stableAction(
                 JujutsuBundle.message("log.action.split"),
                 JujutsuBundle.message("log.action.split.tooltip"),
                 JujutsuIcons.Split,
@@ -313,7 +326,7 @@ class WorkingCopyControlsPanel(private val project: Project) : JPanel(BorderLayo
         description: String,
         icon: Icon,
         isEnabled: () -> Boolean,
-        delegate: () -> AnAction
+        delegate: (AnActionEvent) -> AnAction
     ): AnAction = object : DumbAwareAction(text, description, icon) {
         override fun update(e: AnActionEvent) {
             e.presentation.isEnabled = isEnabled()
@@ -325,7 +338,7 @@ class WorkingCopyControlsPanel(private val project: Project) : JPanel(BorderLayo
         // own verifyPlugin (which excludes that category) does not. ActionManager.tryToExecute is
         // the long-standing public, non-deprecated way to invoke an AnAction programmatically.
         override fun actionPerformed(e: AnActionEvent) {
-            ActionManager.getInstance().tryToExecute(delegate(), e.inputEvent, null, e.place, true)
+            ActionManager.getInstance().tryToExecute(delegate(e), e.inputEvent, null, e.place, true)
         }
 
         override fun getActionUpdateThread() = ActionUpdateThread.EDT

@@ -253,6 +253,9 @@
       <keyboard-shortcut first-keystroke="meta K" keymap="Mac OS X 10.5+"/>
     </action>
 
+    <!-- Commit (jj commit, GitHub #157): keymap-assignable, deliberately unbound - Ctrl/Cmd+K stays on Describe. -->
+    <action id="Jujutsu.CommitWorkingCopy" class="in.kkkev.jjidea.actions.change.CommitWorkingCopyAction"/>
+
     <!-- Quick "New Change" (no description dialog): creates an unnamed change directly. -->
     <action id="Jujutsu.NewChange" class="in.kkkev.jjidea.actions.change.NewChangeAction">
       <keyboard-shortcut first-keystroke="control shift N" keymap="$default"/>
@@ -374,6 +377,7 @@
     <action id="Jujutsu.DropChanges" class="in.kkkev.jjidea.actions.filechange.DropChangesAction"/>
     <action id="Jujutsu.SquashFiles" class="in.kkkev.jjidea.actions.filechange.SquashFilesAction"/>
     <action id="Jujutsu.SquashIntoFiles" class="in.kkkev.jjidea.actions.filechange.SquashIntoFilesAction"/>
+    <action id="Jujutsu.CommitFiles" class="in.kkkev.jjidea.actions.filechange.CommitFilesAction"/>
     <action id="Jujutsu.SplitFiles" class="in.kkkev.jjidea.actions.filechange.SplitFilesAction"/>
     <action id="Jujutsu.SplitIntoNewParentFiles"
             class="in.kkkev.jjidea.actions.filechange.SplitIntoNewParentFilesAction"/>
@@ -415,6 +419,7 @@
       <reference ref="Jujutsu.AcceptConflictCurrentSide"/>
       <reference ref="Jujutsu.AcceptConflictLastSide"/>
       <separator/>
+      <reference ref="Jujutsu.CommitFiles"/>
       <reference ref="Jujutsu.SquashFiles"/>
       <reference ref="Jujutsu.SquashIntoFiles"/>
       <reference ref="Jujutsu.SplitFiles"/>

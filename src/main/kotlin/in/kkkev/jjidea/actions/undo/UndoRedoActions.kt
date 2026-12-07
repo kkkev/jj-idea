@@ -6,6 +6,8 @@ import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.util.NlsActions
 import `in`.kkkev.jjidea.JujutsuBundle
+import `in`.kkkev.jjidea.actions.RepoChoice
+import `in`.kkkev.jjidea.actions.chooseRepo
 import `in`.kkkev.jjidea.actions.logEntries
 import `in`.kkkev.jjidea.actions.logEntry
 import `in`.kkkev.jjidea.actions.uniqueRepo
@@ -23,24 +25,6 @@ internal enum class UndoRedoKind(private val key: String) {
     fun plan(plans: UndoRedoPlans): UndoRedoPlan = if (this == UNDO) plans.undo else plans.redo
 
     fun message(suffix: String, vararg params: Any): String = JujutsuBundle.message("action.$key.op.$suffix", *params)
-}
-
-/** Which repository an Undo/Redo acts on: the context's, else the project's only one, else none. */
-internal sealed interface RepoChoice {
-    data class Chosen(val repo: JujutsuRepository) : RepoChoice
-
-    /** No jj repository in the project. */
-    data object None : RepoChoice
-
-    /** Several repositories and nothing in the context says which - same convention as UndoLastOperationAction. */
-    data object Ambiguous : RepoChoice
-}
-
-internal fun chooseRepo(contextRepo: JujutsuRepository?, all: Collection<JujutsuRepository>): RepoChoice = when {
-    contextRepo != null -> RepoChoice.Chosen(contextRepo)
-    all.isEmpty() -> RepoChoice.None
-    all.size == 1 -> RepoChoice.Chosen(all.single())
-    else -> RepoChoice.Ambiguous
 }
 
 internal data class UndoRedoPresentation(val text: String, val enabled: Boolean, val description: String?)

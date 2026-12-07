@@ -10,6 +10,9 @@ import kotlin.io.path.writeText
  * Used by contract tests to verify real jj output matches the plugin's parsers.
  */
 class JjCli(override val workDir: Path) : JjBackend {
+    /** When set, exported as `JJ_TIMESTAMP` so a test can control the clock jj stamps changes with. */
+    var timestamp: String? = null
+
     override fun run(vararg args: String): JjBackend.Result {
         val process = ProcessBuilder(listOf("jj") + args)
             .directory(workDir.toFile())
@@ -17,6 +20,7 @@ class JjCli(override val workDir: Path) : JjBackend {
                 environment()["NO_COLOR"] = "1"
                 environment()["JJ_USER"] = "Test User"
                 environment()["JJ_EMAIL"] = "test@example.com"
+                timestamp?.let { environment()["JJ_TIMESTAMP"] = it }
             }
             .start()
 

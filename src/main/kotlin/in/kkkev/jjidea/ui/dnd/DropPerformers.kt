@@ -12,6 +12,7 @@ import `in`.kkkev.jjidea.jj.RebaseDestinationMode
 import `in`.kkkev.jjidea.jj.Remote
 import `in`.kkkev.jjidea.jj.Revision
 import `in`.kkkev.jjidea.ui.rebase.RebaseSpec
+import `in`.kkkev.jjidea.ui.split.SplitMode
 import `in`.kkkev.jjidea.ui.statusbar.editWorkingCopy
 import `in`.kkkev.jjidea.ui.statusbar.newChangeOnTop
 import `in`.kkkev.jjidea.vcs.filePath
@@ -100,7 +101,12 @@ object DropPerformers {
                 true
             }
             is DropOperation.SplitFiles -> {
-                performFileSplit(project, operation.files.owner, operation.selectedFiles, operation.toNewParent())
+                performFileSplit(
+                    project,
+                    operation.files.owner,
+                    operation.selectedFiles,
+                    if (operation.toNewParent()) SplitMode.NEW_PARENT else SplitMode.NEW_CHILD
+                )
                 true
             }
         }

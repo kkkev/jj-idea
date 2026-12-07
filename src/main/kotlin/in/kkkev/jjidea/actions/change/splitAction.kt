@@ -1,7 +1,9 @@
 package `in`.kkkev.jjidea.actions.change
 
+import com.intellij.icons.AllIcons
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.vcs.FilePath
 import `in`.kkkev.jjidea.actions.nullAndDumbAwareAction
 import `in`.kkkev.jjidea.actions.saveDescriptionToHistory
 import `in`.kkkev.jjidea.diffedit.DiffEditTool
@@ -16,6 +18,7 @@ import `in`.kkkev.jjidea.jj.tellUser
 import `in`.kkkev.jjidea.ui.common.HunkSelection
 import `in`.kkkev.jjidea.ui.common.JujutsuIcons
 import `in`.kkkev.jjidea.ui.split.SplitDialog
+import `in`.kkkev.jjidea.ui.split.SplitMode
 import `in`.kkkev.jjidea.ui.split.SplitSpec
 import `in`.kkkev.jjidea.util.runInBackground
 import `in`.kkkev.jjidea.util.runLater
@@ -57,25 +60,31 @@ internal fun parseRemainingChangeId(stderr: String): ChangeId? {
  * If the child description differs from the original, chains a `jj describe` for the child.
  * After splitting, selects the original change ID.
  *
- * With [newParent] the dialog runs in "Split into New Parent" mode (`jj split -B`, GitHub #74/#132):
- * ticked files move to a new commit inserted before [entry], which keeps its own change ID. The
- * mode logic all lives in [SplitDialog] and [executeSplit]; this only selects it.
+ * With [SplitMode.NEW_PARENT] the dialog runs in "Split into New Parent" mode (`jj split -B`,
+ * GitHub #74/#132): ticked files move to a new commit inserted before [entry], which keeps its own
+ * change ID. With [SplitMode.COMMIT] it runs `jj commit` instead (see [commitAction]). The mode
+ * logic all lives in [SplitDialog] and [executeSplit]; this only selects it.
  */
 fun splitAction(
     project: Project,
     entry: LogEntry?,
-    newParent: Boolean = false
+    mode: SplitMode = SplitMode.NEW_CHILD,
+    preSelectedFiles: Set<FilePath>? = null
 ) = nullAndDumbAwareAction(
     entry,
-    if (newParent) "log.action.split.intoParent" else "log.action.split",
-    JujutsuIcons.Split
+    when (mode) {
+        SplitMode.NEW_CHILD -> "log.action.split"
+        SplitMode.NEW_PARENT -> "log.action.split.intoParent"
+        SplitMode.COMMIT -> "log.action.commit"
+    },
+    if (mode == SplitMode.COMMIT) AllIcons.Actions.Commit else JujutsuIcons.Split
 ) {
     fun openDialog() {
         target.repo.runRecoverableInBackground(retry = ::openDialog) {
             val changes = ChangeService.loadChanges(target)
 
             runLater {
-                val dialog = SplitDialog(project, target, changes, newParent = newParent)
+                val dialog = SplitDialog(project, target, changes, preSelectedFiles, mode)
                 if (!dialog.showAndGet()) return@runLater
 
                 val spec = dialog.result ?: return@runLater
@@ -85,6 +94,16 @@ fun splitAction(
     }
     openDialog()
 }
+
+/**
+ * Commit action (GitHub #157): `jj commit` on the working copy. Ticked files and hunks stay on
+ * [entry]'s change ID and get the description; the rest moves to a new working-copy change.
+ * Starts with [preSelectedFiles] ticked, or every file when that is null or empty (the dialog
+ * applies that default), since committing everything is the common case. Only meaningful for the working copy (`jj commit` has
+ * no `-r`), so [entry] is dropped otherwise.
+ */
+fun commitAction(project: Project, entry: LogEntry?, preSelectedFiles: Set<FilePath>? = null) =
+    splitAction(project, entry?.takeIf { it.isWorkingCopy }, SplitMode.COMMIT, preSelectedFiles)
 
 internal fun executeSplit(project: Project, target: LogEntry, spec: SplitSpec) {
     val hunkSelection = spec.hunkSelection
@@ -101,17 +120,16 @@ internal fun executeSplit(project: Project, target: LogEntry, spec: SplitSpec) {
 /** File-level split — unchanged from pre-hunk-level implementation. */
 private fun executeSplitFilePaths(project: Project, target: LogEntry, spec: SplitSpec) {
     runInBackground {
-        val result = target.repo.commandExecutor.split(
-            spec.revision,
-            spec.filePaths,
-            spec.selectedDescription,
-            spec.parallel,
-            spec.insertBefore
-        )
+        val executor = target.repo.commandExecutor
+        val result = if (spec.commit) {
+            executor.commit(spec.filePaths, spec.selectedDescription)
+        } else {
+            executor.split(spec.revision, spec.filePaths, spec.selectedDescription, spec.parallel, spec.insertBefore)
+        }
 
         runLater {
             if (result !is CommandExecutor.CommandResult.Success) {
-                result.tellUser(target.repo, "log.action.split.error")
+                result.tellUser(target.repo, spec.errorKey)
                 return@runLater
             }
             onSplitSuccess(project, target, spec, result.stderr)
@@ -147,25 +165,32 @@ private fun executeSplitInteractive(
         }
 
         val result = DiffEditTool.withStagingTree(perFileContent, hunkSelection.deletedPaths) { configArgs, tool ->
-            target.repo.commandExecutor.splitInteractive(
-                revision = spec.revision,
-                description = spec.selectedDescription,
-                parallel = spec.parallel,
-                configArgs = configArgs,
-                tool = tool,
-                insertBefore = spec.insertBefore
-            )
+            val executor = target.repo.commandExecutor
+            if (spec.commit) {
+                executor.commitInteractive(spec.selectedDescription, configArgs, tool)
+            } else {
+                executor.splitInteractive(
+                    revision = spec.revision,
+                    description = spec.selectedDescription,
+                    parallel = spec.parallel,
+                    configArgs = configArgs,
+                    tool = tool,
+                    insertBefore = spec.insertBefore
+                )
+            }
         }
 
         runLater {
             if (result !is CommandExecutor.CommandResult.Success) {
-                result.tellUser(target.repo, "log.action.split.error")
+                result.tellUser(target.repo, spec.errorKey)
                 return@runLater
             }
             onSplitSuccess(project, target, spec, result.stderr)
         }
     }
 }
+
+private val SplitSpec.errorKey get() = if (commit) "log.action.commit.error" else "log.action.split.error"
 
 private fun onSplitSuccess(project: Project, target: LogEntry, spec: SplitSpec, stderr: String) {
     project.saveDescriptionToHistory(spec.selectedDescription)

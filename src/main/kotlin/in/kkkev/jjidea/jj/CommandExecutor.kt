@@ -590,6 +590,29 @@ interface CommandExecutor {
     ): CommandResult
 
     /**
+     * Commit the working copy: `jj commit` (GitHub #157).
+     *
+     * @param filePaths The selected fileset (empty = everything). It stays in the working copy's
+     *   change, which gets [description]; everything else moves to a new working-copy change on top.
+     * @param description Description for the committed change (`-m`)
+     */
+    fun commit(filePaths: List<FilePath> = emptyList(), description: Description): CommandResult
+
+    /**
+     * Commit the working copy interactively: `jj commit --tool <tool>`, driven non-interactively by
+     * the IDE's diff-edit helper, exactly as for [splitInteractive].
+     *
+     * @param description Description for the committed change (`-m`)
+     * @param configArgs Extra `--config NAME=VALUE` entries (prepended before the subcommand)
+     * @param tool The diff-editor tool name registered via [configArgs]
+     */
+    fun commitInteractive(
+        description: Description,
+        configArgs: List<String> = emptyList(),
+        tool: String
+    ): CommandResult
+
+    /**
      * List Git remotes.
      * @return Command result with remote names (one per line)
      */

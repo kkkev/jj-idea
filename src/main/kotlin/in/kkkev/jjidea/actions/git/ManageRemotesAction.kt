@@ -5,6 +5,7 @@ import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import `in`.kkkev.jjidea.JujutsuBundle
+import `in`.kkkev.jjidea.actions.contextRepo
 import `in`.kkkev.jjidea.jj.JujutsuRepository
 import `in`.kkkev.jjidea.preview.PreviewEntitlement
 import `in`.kkkev.jjidea.preview.PreviewFeature
@@ -13,7 +14,11 @@ import `in`.kkkev.jjidea.util.runLater
 import `in`.kkkev.jjidea.vcs.initialisedJujutsuRepositories
 import `in`.kkkev.jjidea.vcs.isJujutsu
 
-/** Opens [ManageRemotesDialog] (first repo pre-selected; multi-root projects switch repo inside the dialog). */
+/**
+ * Opens [ManageRemotesDialog] on the repo in context ([contextRepo]), else the first repo. Unlike
+ * the working-copy actions this is never disabled for ambiguity: multi-root projects switch repo
+ * inside the dialog, so the choice here is only where it starts.
+ */
 class ManageRemotesAction : DumbAwareAction(
     JujutsuBundle.message("action.git.remotes"),
     JujutsuBundle.message("action.git.remotes.description"),
@@ -27,7 +32,8 @@ class ManageRemotesAction : DumbAwareAction(
 
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
-        project.initialisedJujutsuRepositories.firstOrNull()?.let { showManageRemotes(project, it) }
+        val repo = e.contextRepo ?: project.initialisedJujutsuRepositories.firstOrNull() ?: return
+        showManageRemotes(project, repo)
     }
 }
 

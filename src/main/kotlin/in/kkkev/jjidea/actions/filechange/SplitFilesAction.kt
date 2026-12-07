@@ -1,5 +1,6 @@
 package `in`.kkkev.jjidea.actions.filechange
 
+import com.intellij.icons.AllIcons
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.project.DumbAwareAction
@@ -17,6 +18,7 @@ import `in`.kkkev.jjidea.jj.runRecoverableInBackground
 import `in`.kkkev.jjidea.jj.whenWorkingCopyAvailable
 import `in`.kkkev.jjidea.ui.common.JujutsuIcons
 import `in`.kkkev.jjidea.ui.split.SplitDialog
+import `in`.kkkev.jjidea.ui.split.SplitMode
 import `in`.kkkev.jjidea.util.runLater
 
 /** Resolves the [LogEntry] a file-change split action should operate on. */
@@ -27,16 +29,16 @@ internal fun resolveSplitEntry(e: AnActionEvent): LogEntry? =
  * Shared implementation for the two file-change split entry points ([SplitFilesAction] and
  * [SplitIntoNewParentFilesAction]): loads changes on a background thread, then opens
  * [SplitDialog] with the right-clicked [selectedFiles] pre-ticked. Ticking always means "moves to
- * the new commit" in both modes ([SplitDialog]'s `newParent` flag - not a tick-inversion hack -
+ * the new commit" in both split modes ([SplitDialog]'s [SplitMode] - not a tick-inversion hack -
  * decides whether that new commit is inserted before or after the original; see the two actions'
- * KDoc for the semantic difference).
+ * KDoc for the semantic difference). [SplitMode.COMMIT] ticks the files being committed instead.
  */
-internal fun performFileSplit(project: Project, entry: LogEntry, selectedFiles: Set<FilePath>, newParent: Boolean) {
-    entry.repo.runRecoverableInBackground(retry = { performFileSplit(project, entry, selectedFiles, newParent) }) {
+internal fun performFileSplit(project: Project, entry: LogEntry, selectedFiles: Set<FilePath>, mode: SplitMode) {
+    entry.repo.runRecoverableInBackground(retry = { performFileSplit(project, entry, selectedFiles, mode) }) {
         val changes = ChangeService.loadChanges(entry)
 
         runLater {
-            val dialog = SplitDialog(project, entry, changes, preSelectedFiles = selectedFiles, newParent = newParent)
+            val dialog = SplitDialog(project, entry, changes, preSelectedFiles = selectedFiles, mode = mode)
             if (dialog.showAndGet()) {
                 dialog.result?.let { executeSplit(project, entry, it) }
             }
@@ -71,7 +73,7 @@ class SplitFilesAction : DumbAwareAction(
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
         val entry = resolveSplitEntry(e) ?: return
-        performFileSplit(project, entry, e.filePaths.toSet(), newParent = false)
+        performFileSplit(project, entry, e.filePaths.toSet(), SplitMode.NEW_CHILD)
     }
 }
 
@@ -81,8 +83,8 @@ class SplitFilesAction : DumbAwareAction(
  * workflow: verify a large set of changes, then peel them off backwards into small commits one at
  * a time. See [SplitDialog]'s KDoc for the full change-ID/working-copy semantics (jj-idea-tkog).
  *
- * Same contexts and immutability gating as [SplitFilesAction]; only [SplitDialog]'s `newParent`
- * flag differs.
+ * Same contexts and immutability gating as [SplitFilesAction]; only [SplitDialog]'s [SplitMode]
+ * differs.
  */
 class SplitIntoNewParentFilesAction : DumbAwareAction(
     JujutsuBundle.message("action.split.files.intoParent"),
@@ -100,6 +102,31 @@ class SplitIntoNewParentFilesAction : DumbAwareAction(
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
         val entry = resolveSplitEntry(e) ?: return
-        performFileSplit(project, entry, e.filePaths.toSet(), newParent = true)
+        performFileSplit(project, entry, e.filePaths.toSet(), SplitMode.NEW_PARENT)
+    }
+}
+
+/**
+ * Commit selected files (`jj commit`, GitHub #157): they stay in the working-copy change, which
+ * gets the description, and everything else moves to a new working-copy change on top.
+ *
+ * Same contexts as [SplitFilesAction], but only for the working copy - `jj commit` has no `-r`.
+ */
+class CommitFilesAction : DumbAwareAction(
+    JujutsuBundle.message("action.commit.files"),
+    JujutsuBundle.message("action.commit.files.description"),
+    AllIcons.Actions.Commit
+) {
+    override fun getActionUpdateThread() = ActionUpdateThread.BGT
+
+    override fun update(e: AnActionEvent) {
+        e.presentation.isEnabledAndVisible = resolveSplitEntry(e)?.isWorkingCopy == true
+        e.disableIfOnlyUntrackedIgnored()
+    }
+
+    override fun actionPerformed(e: AnActionEvent) {
+        val project = e.project ?: return
+        val entry = resolveSplitEntry(e)?.takeIf { it.isWorkingCopy } ?: return
+        performFileSplit(project, entry, e.filePaths.toSet(), SplitMode.COMMIT)
     }
 }

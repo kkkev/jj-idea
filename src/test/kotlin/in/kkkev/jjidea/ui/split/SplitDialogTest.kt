@@ -307,7 +307,7 @@ class SplitDialogTest {
         val authChange = change("src/Auth.kt")
         val loggerChange = change("src/Logger.kt")
         val source = createEntry("src1", description = "desc")
-        val dialog = SplitDialog(project.get(), source, listOf(authChange, loggerChange), newParent = true)
+        val dialog = SplitDialog(project.get(), source, listOf(authChange, loggerChange), mode = SplitMode.NEW_PARENT)
         waitForRefresh(dialog.fileSelection)
 
         // Nothing ticked, but Auth.kt has a genuine partial pick: that's real content for the new parent.
@@ -328,7 +328,7 @@ class SplitDialogTest {
         val auth = change("src/Auth.kt")
         val source = createEntry("src1", description = "desc")
 
-        val ticked = SplitDialog(project.get(), source, listOf(gone, auth), newParent = true)
+        val ticked = SplitDialog(project.get(), source, listOf(gone, auth), mode = SplitMode.NEW_PARENT)
         waitForRefresh(ticked.fileSelection)
         ticked.fileSelection.changesTree.setIncludedChanges(listOf(gone))
         UIUtil.dispatchAllInvocationEvents()
@@ -338,7 +338,7 @@ class SplitDialogTest {
         ticked.result!!.hunkSelection!!.deletedPaths shouldBe setOf("src/Gone.kt")
         disposeDialog(ticked)
 
-        val unticked = SplitDialog(project.get(), source, listOf(gone, auth), newParent = true)
+        val unticked = SplitDialog(project.get(), source, listOf(gone, auth), mode = SplitMode.NEW_PARENT)
         waitForRefresh(unticked.fileSelection)
         unticked.setFirstCommitOverrideForTest(authPath, "partial\n")
         unticked.performOKForTest()
@@ -349,7 +349,7 @@ class SplitDialogTest {
     @Test
     fun `newParent computePreviewLeftContent is mirrored - ticked shows after, unticked shows base`() {
         val source = createEntry("src1", description = "desc")
-        val dialog = SplitDialog(project.get(), source, emptyList(), newParent = true)
+        val dialog = SplitDialog(project.get(), source, emptyList(), mode = SplitMode.NEW_PARENT)
 
         dialog.computePreviewLeftContent(true, null, "base", "after") shouldBe "after"
         dialog.computePreviewLeftContent(false, null, "base", "after") shouldBe "base"
@@ -361,7 +361,7 @@ class SplitDialogTest {
     fun `newParent applyPickedContent ticks on all-changes, unticks on no-changes, and keeps tick on a partial`() {
         val authChange = change("src/Auth.kt")
         val source = createEntry("src1", description = "desc")
-        val dialog = SplitDialog(project.get(), source, listOf(authChange), newParent = true)
+        val dialog = SplitDialog(project.get(), source, listOf(authChange), mode = SplitMode.NEW_PARENT)
         waitForRefresh(dialog.fileSelection)
 
         dialog.applyPickedContent(authPath, "after", "base", "after")
@@ -454,7 +454,8 @@ class SplitDialogTest {
         val source = createEntry("src1", description = "desc")
         val authPath = LocalFilePath("src/Auth.kt", false)
 
-        val dialog = SplitDialog(project.get(), source, changes, preSelectedFiles = setOf(authPath), newParent = true)
+        val dialog =
+            SplitDialog(project.get(), source, changes, preSelectedFiles = setOf(authPath), mode = SplitMode.NEW_PARENT)
         waitForRefresh(dialog.fileSelection)
 
         // Unlike the old tick-inversion hack, the right-clicked file starts ticked directly.
@@ -468,7 +469,7 @@ class SplitDialogTest {
         val loggerChange = change("src/Logger.kt")
         val changes = listOf(authChange, loggerChange)
         val source = createEntry("src1", description = "desc")
-        val dialog = SplitDialog(project.get(), source, changes, newParent = true)
+        val dialog = SplitDialog(project.get(), source, changes, mode = SplitMode.NEW_PARENT)
         waitForRefresh(dialog.fileSelection)
 
         // Tick Auth.kt: it should become the new commit's fileset.
@@ -489,7 +490,7 @@ class SplitDialogTest {
         val authChange = change("src/Auth.kt")
         val changes = listOf(authChange)
         val source = createEntry("src1", description = "original desc")
-        val dialog = SplitDialog(project.get(), source, changes, newParent = true)
+        val dialog = SplitDialog(project.get(), source, changes, mode = SplitMode.NEW_PARENT)
         waitForRefresh(dialog.fileSelection)
 
         dialog.fileSelection.changesTree.setIncludedChanges(listOf(authChange))
@@ -510,7 +511,7 @@ class SplitDialogTest {
     @Test
     fun `newParent mode hides the parallel checkbox (mutually exclusive with -B)`() {
         val source = createEntry("src1", description = "desc")
-        val dialog = SplitDialog(project.get(), source, emptyList(), newParent = true)
+        val dialog = SplitDialog(project.get(), source, emptyList(), mode = SplitMode.NEW_PARENT)
 
         dialog.parallelCheckBox.isVisible shouldBe false
         disposeDialog(dialog)
@@ -519,7 +520,7 @@ class SplitDialogTest {
     @Test
     fun `newParent mode shows Pick Hunks`() {
         val source = createEntry("src1", description = "desc")
-        val dialog = SplitDialog(project.get(), source, emptyList(), newParent = true)
+        val dialog = SplitDialog(project.get(), source, emptyList(), mode = SplitMode.NEW_PARENT)
 
         dialog.pickHunksButton.isVisible shouldBe true
         disposeDialog(dialog)
@@ -528,7 +529,7 @@ class SplitDialogTest {
     @Test
     fun `newParent mode headers spell out which side becomes parent of which`() {
         val source = createEntry("src1", description = "desc")
-        val dialog = SplitDialog(project.get(), source, emptyList(), newParent = true)
+        val dialog = SplitDialog(project.get(), source, emptyList(), mode = SplitMode.NEW_PARENT)
 
         // childHeaderLabel is the ticked pane ("New commit"); parentHeaderLabel is the unticked
         // pane ("Description for existing commit …") - see updateDynamicLabels, and class KDoc
@@ -544,12 +545,109 @@ class SplitDialogTest {
     @Test
     fun `newParent mode note describes insertion below, not the parallel or child wording`() {
         val source = createEntry("src1", description = "desc")
-        val dialog = SplitDialog(project.get(), source, emptyList(), newParent = true)
+        val dialog = SplitDialog(project.get(), source, emptyList(), mode = SplitMode.NEW_PARENT)
 
         dialog.modeNoteText shouldContain "inserted below"
         dialog.modeNoteText shouldContain source.id.short
         dialog.modeNoteText shouldNotContain "sibling"
         dialog.modeNoteText shouldNotContain "child commit"
+        disposeDialog(dialog)
+    }
+
+    // ---- commit mode (jj-idea-1ylp, GitHub #157) ----
+
+    @Test
+    fun `commit mode ticks every file when nothing is preselected`() {
+        val authChange = change("src/Auth.kt")
+        val loggerChange = change("src/Logger.kt")
+        val source = createEntry("src1", description = "desc")
+
+        val dialog = SplitDialog(project.get(), source, listOf(authChange, loggerChange), mode = SplitMode.COMMIT)
+        waitForRefresh(dialog.fileSelection)
+
+        dialog.fileSelection.includedChanges.toSet() shouldBe setOf(authChange, loggerChange)
+        disposeDialog(dialog)
+    }
+
+    @Test
+    fun `commit mode ticks only the preselected files`() {
+        val authChange = change("src/Auth.kt")
+        val loggerChange = change("src/Logger.kt")
+        val source = createEntry("src1", description = "desc")
+
+        val dialog = SplitDialog(
+            project.get(),
+            source,
+            listOf(authChange, loggerChange),
+            preSelectedFiles = setOf(LocalFilePath("src/Auth.kt", false)),
+            mode = SplitMode.COMMIT
+        )
+        waitForRefresh(dialog.fileSelection)
+
+        dialog.fileSelection.includedChanges.toSet() shouldBe setOf(authChange)
+        disposeDialog(dialog)
+    }
+
+    @Test
+    fun `commit mode builds a commit spec - ticked files, the description, no insertBefore or parallel`() {
+        val authChange = change("src/Auth.kt")
+        val loggerChange = change("src/Logger.kt")
+        val source = createEntry("src1", description = "original desc")
+        val dialog = SplitDialog(project.get(), source, listOf(authChange, loggerChange), mode = SplitMode.COMMIT)
+        waitForRefresh(dialog.fileSelection)
+
+        dialog.fileSelection.changesTree.setIncludedChanges(listOf(authChange))
+        UIUtil.dispatchAllInvocationEvents()
+        dialog.performOKForTest()
+
+        val result = dialog.result
+        result shouldNotBe null
+        result!!.commit shouldBe true
+        result.filePaths shouldBe listOf(authChange.filePath)
+        result.selectedDescription shouldBe Description("original desc")
+        result.remainingDescription shouldBe null // the new working copy stays undescribed
+        result.insertBefore shouldBe null
+        result.parallel shouldBe false
+        disposeDialog(dialog)
+    }
+
+    @Test
+    fun `commit mode accepts everything ticked but rejects nothing ticked`() {
+        val authChange = change("src/Auth.kt")
+        val source = createEntry("src1", description = "desc")
+        val dialog = SplitDialog(project.get(), source, listOf(authChange), mode = SplitMode.COMMIT)
+        waitForRefresh(dialog.fileSelection)
+
+        dialog.fileSelection.includedChanges.toList() shouldBe listOf(authChange)
+        dialog.doValidateForTest() shouldBe null
+
+        dialog.fileSelection.changesTree.setIncludedChanges(emptyList<Change>())
+        UIUtil.dispatchAllInvocationEvents()
+        dialog.doValidateForTest() shouldNotBe null
+        disposeDialog(dialog)
+    }
+
+    @Test
+    fun `commit mode shares the new-parent tick polarity - ticked shows after, unticked shows base`() {
+        val source = createEntry("src1", description = "desc")
+        val dialog = SplitDialog(project.get(), source, emptyList(), mode = SplitMode.COMMIT)
+
+        dialog.computePreviewLeftContent(true, null, "before\n", "after\n") shouldBe "after\n"
+        dialog.computePreviewLeftContent(false, null, "before\n", "after\n") shouldBe "before\n"
+        disposeDialog(dialog)
+    }
+
+    @Test
+    fun `commit mode hides the parallel checkbox and describes the commit in its header and note`() {
+        val source = createEntry("src1", description = "desc")
+        val dialog = SplitDialog(project.get(), source, emptyList(), mode = SplitMode.COMMIT)
+
+        dialog.parallelCheckBox.isVisible shouldBe false
+        dialog.pickHunksButton.isVisible shouldBe true
+        dialog.childHeaderLabel.text shouldContain "Description for committed change"
+        dialog.childHeaderLabel.text shouldContain source.id.short
+        dialog.modeNoteText shouldContain "new working-copy change"
+        dialog.modeNoteText shouldContain source.id.short
         disposeDialog(dialog)
     }
 

@@ -36,20 +36,42 @@ import java.awt.Font
 import javax.swing.*
 
 /**
+ * Which operation a [SplitDialog] configures.
+ *
+ * - [NEW_CHILD]: `jj split` - ticked files move to a new child; unticked files stay.
+ * - [NEW_PARENT]: `jj split -B` - ticked files move to a new commit inserted before the source.
+ * - [COMMIT]: `jj commit` (GitHub #157) - ticked files stay on the working copy's change ID and get
+ *   the description; everything else moves to a new working-copy change on top. It shares
+ *   [NEW_PARENT]'s tick polarity (the ticked side is the lower commit and the fileset passed to
+ *   jj) but has a single description and no `--parallel`.
+ */
+enum class SplitMode {
+    NEW_CHILD,
+    NEW_PARENT,
+    COMMIT;
+
+    /** True when the ticked side is the lower commit (what `--tool` reads back from `$right`). */
+    val tickedIsLower: Boolean get() = this != NEW_CHILD
+}
+
+/**
  * Result of the split dialog.
  *
- * The fileset that ends up in [filePaths] is always the ticked pane's files when [newParent] mode
- * built this spec, and the *unticked* pane's files otherwise (`jj split`'s "selected" fileset
+ * The fileset that ends up in [filePaths] is always the ticked pane's files when a [SplitMode] with
+ * [SplitMode.tickedIsLower] built this spec, and the *unticked* pane's files otherwise (`jj split`'s "selected" fileset
  * argument) - see [SplitDialog] for why the tick-to-fileset mapping depends on mode.
  *
  * [selectedDescription] is passed as `-m` and always describes whichever side [filePaths] ends up
  * in (`jj split`'s "selected" side). [remainingDescription] is applied via a follow-up
  * `jj describe` on whichever side is *not* [filePaths] (`jj split`'s "remaining" side; null = keep
- * its original description). [insertBefore] is non-null only in [newParent] mode: it becomes
+ * its original description; always null for [commit]). [insertBefore] is non-null only in
+ * [SplitMode.NEW_PARENT]: it becomes
  * `jj split`'s `-B` argument, extracting [filePaths] into a **new** commit inserted before
  * [insertBefore], while the remaining changes keep [revision]'s original change ID and location.
  * When null (the default, "Split into New Child" mode), [filePaths] stays on [revision]'s
- * original change ID and everything else becomes a new child commit instead.
+ * original change ID and everything else becomes a new child commit instead. [commit] selects
+ * `jj commit` instead of `jj split`: [revision] is then the working copy, [parallel] and
+ * [insertBefore] are unused, and [selectedDescription] is the commit's description.
  *
  * [hunkSelection], when non-null, is the content the diff editor writes into the **lower** commit
  * (the "stays" side by default, the new parent under `-B`); files it doesn't cover fall back to
@@ -64,7 +86,8 @@ data class SplitSpec(
     val selectedDescription: Description,
     val remainingDescription: Description?,
     val parallel: Boolean,
-    val insertBefore: Revision? = null
+    val insertBefore: Revision? = null,
+    val commit: Boolean = false
 )
 
 /**
@@ -78,10 +101,10 @@ data class SplitSpec(
  * file unticked keeps it **on [sourceEntry]'s own change ID and position** ("Stays on …");
  * ticking it moves it to a **brand-new commit** ("New commit …"). Only the new commit's
  * *position* changes with mode - a child (default), a sibling (`--parallel`, jj rebases any
- * existing children onto both siblings, turning them into merges), or a parent (`-B`/[newParent],
+ * existing children onto both siblings, turning them into merges), or a parent (`-B`/[SplitMode.NEW_PARENT],
  * jj-idea-tkog, GitHub #74). Nothing is ticked by default. "Pick Hunks…" opens IDEA's merge
  * window to move a subset of a file's hunks to the new commit, leaving the remainder where it
- * stays - in every mode, including [newParent] (jj-idea-p6bo, GitHub #139/#132).
+ * stays - in every mode, including [SplitMode.NEW_PARENT] (jj-idea-p6bo, GitHub #139/#132).
  *
  * Hunk content is modelled by the **lower** (older) of the two resulting commits, because that is
  * what `jj split --tool` reads back from `$right`: the "stays" commit by default and with
@@ -102,8 +125,12 @@ class SplitDialog(
     private val sourceEntry: LogEntry,
     changes: List<Change>,
     preSelectedFiles: Set<FilePath>? = null,
-    private val newParent: Boolean = false
+    private val mode: SplitMode = SplitMode.NEW_CHILD
 ) : DialogWrapper(project) {
+    private val tickedIsLower = mode.tickedIsLower
+    private val isNewParent = mode == SplitMode.NEW_PARENT
+    private val isCommit = mode == SplitMode.COMMIT
+
     var result: SplitSpec? = null
         private set
 
@@ -129,7 +156,7 @@ class SplitDialog(
         movesToLabel = { secondCommitLabel },
         // Lower commit is the "stays" side by default (hunks move when NOT applied in it); under
         // -B it is the new commit itself (hunks move when applied).
-        invertApplied = !newParent,
+        invertApplied = !tickedIsLower,
         onHunksChanged = { fp, content, contents ->
             applyPickedContent(fp, content, contents.before, contents.after)
             updateSummary()
@@ -174,9 +201,10 @@ class SplitDialog(
     }
 
     // --- Options ---
-    // `jj split` rejects -B combined with --parallel, so this is unavailable in newParent mode.
+    // `jj split` rejects -B combined with --parallel, and `jj commit` has no such option, so this is
+    // only available in NEW_CHILD mode.
     internal val parallelCheckBox = JBCheckBox(JujutsuBundle.message("dialog.split.parallel")).apply {
-        isVisible = !newParent
+        isVisible = mode == SplitMode.NEW_CHILD
     }
 
     // --- Working-copy movement note (jj-idea-tkog) ---
@@ -191,9 +219,10 @@ class SplitDialog(
     // below, this note's mode (newParent or not) is fixed for the dialog's lifetime.
     private val workingCopyNoteLabel = IconAwareHtmlPane(project).apply {
         foreground = JBUI.CurrentTheme.Label.disabledForeground()
-        isVisible = sourceEntry.isWorkingCopy
-        if (sourceEntry.isWorkingCopy) {
-            setStyledText(if (newParent) "dialog.split.wc.stays" else "dialog.split.wc.moves", sourceEntry.id)
+        // Commit mode's own note already says where the working copy ends up.
+        isVisible = sourceEntry.isWorkingCopy && !isCommit
+        if (isVisible) {
+            setStyledText(if (isNewParent) "dialog.split.wc.stays" else "dialog.split.wc.moves", sourceEntry.id)
         }
     }
 
@@ -211,8 +240,14 @@ class SplitDialog(
     internal var hunkPickerForTest: ((FilePath) -> String?)? = null
 
     init {
-        title = JujutsuBundle.message(if (newParent) "dialog.split.title.newParent" else "dialog.split.title")
-        setOKButtonText(JujutsuBundle.message("dialog.split.button"))
+        title = JujutsuBundle.message(
+            when (mode) {
+                SplitMode.NEW_CHILD -> "dialog.split.title"
+                SplitMode.NEW_PARENT -> "dialog.split.title.newParent"
+                SplitMode.COMMIT -> "dialog.commit.title"
+            }
+        )
+        setOKButtonText(JujutsuBundle.message(if (isCommit) "dialog.commit.button" else "dialog.split.button"))
 
         parallelCheckBox.addActionListener {
             updateDynamicLabels()
@@ -226,7 +261,12 @@ class SplitDialog(
         // everything left unticked stays in the parent. Nothing is ticked by default — the user
         // opts in to what gets split off. preSelectedFiles (e.g. right-clicked files via
         // "Split into New Child") start ticked, since that's what the user asked to split off.
-        val initialIncludedPaths = preSelectedFiles ?: emptySet()
+        // Commit defaults to everything ticked (what `jj commit` with no fileset does).
+        val initialIncludedPaths = if (isCommit && preSelectedFiles.isNullOrEmpty()) {
+            allChanges.map { it.filePath }.toSet()
+        } else {
+            preSelectedFiles ?: emptySet()
+        }
         fileSelection.setChanges(allChanges, allChanges.filter { it.filePath in initialIncludedPaths })
         previousIncluded = initialIncludedPaths
 
@@ -240,6 +280,8 @@ class SplitDialog(
         }
 
         updateSummary()
+        // The tree applies the initial ticks asynchronously, so count them again once it has.
+        fileSelection.changesTree.invokeAfterRefresh { updateSummary() }
         init()
     }
 
@@ -303,7 +345,7 @@ class SplitDialog(
      * Compute the left-side (lower-commit) content for the diff preview: an explicit override
      * wins, otherwise it's derived from the tick. By default the lower commit is the "stays"
      * side, so a ticked file leaves it with the pre-change content and an unticked one keeps
-     * everything; under [newParent] the lower commit is the *new* commit, so that flips.
+     * everything; under [SplitMode.NEW_PARENT] the lower commit is the *new* commit, so that flips.
      * Extracted for test seaming; takes plain strings so [FileContents] is not exposed.
      */
     internal fun computePreviewLeftContent(
@@ -313,7 +355,7 @@ class SplitDialog(
         afterContent: String
     ): String = when {
         override != null -> override
-        isTicked != newParent -> baseContent
+        isTicked != tickedIsLower -> baseContent
         else -> afterContent
     }
 
@@ -336,7 +378,7 @@ class SplitDialog(
                 baseContent = data.before,
                 afterContent = data.after,
                 initialContent = initialContent,
-                labels = if (newParent) {
+                labels = if (tickedIsLower) {
                     HunkPickerLabels.forSplitNewParent(firstCommitLabel, secondCommitLabel)
                 } else {
                     HunkPickerLabels.forSplit(firstCommitLabel, secondCommitLabel)
@@ -352,7 +394,7 @@ class SplitDialog(
 
     /**
      * Apply a hunk-picker result for [fp]. Fully-none/fully-all results are genuinely resolved
-     * states and adjust the tick accordingly (which tick each maps to flips under [newParent],
+     * states and adjust the tick accordingly (which tick each maps to flips under [SplitMode.NEW_PARENT],
      * see [computePreviewLeftContent]); anything else is a genuine partial, which stores
      * the parent-remainder override but **deliberately leaves the tick state untouched**.
      *
@@ -368,13 +410,13 @@ class SplitDialog(
                 // Lower commit gets nothing: by default the file fully moved to the new commit
                 // (tick); under -B the new commit is the lower one, so nothing moved (untick).
                 firstCommitOverrides.remove(fp)
-                if (newParent) ensureFileExcluded(fp) else ensureFileIncluded(fp)
+                if (tickedIsLower) ensureFileExcluded(fp) else ensureFileIncluded(fp)
             }
 
             afterContent -> {
                 // Lower commit gets everything: the mirror image of the case above.
                 firstCommitOverrides.remove(fp)
-                if (newParent) ensureFileIncluded(fp) else ensureFileExcluded(fp)
+                if (tickedIsLower) ensureFileIncluded(fp) else ensureFileExcluded(fp)
             }
 
             else -> {
@@ -406,20 +448,22 @@ class SplitDialog(
      * mode note's body vary with mode.
      */
     private fun updateDynamicLabels() {
-        firstCommitLabel = legendLabel("dialog.split.legend.stays")
-        secondCommitLabel = legendLabel("dialog.split.legend.new")
+        firstCommitLabel = legendLabel(if (isCommit) "dialog.commit.legend.remaining" else "dialog.split.legend.stays")
+        secondCommitLabel = legendLabel(if (isCommit) "dialog.commit.legend.committed" else "dialog.split.legend.new")
 
         parentHeaderLabel.setStyledText("dialog.split.stays.header", sourceEntry.id, bold = true)
 
         val newHeaderKey = when {
-            newParent -> "dialog.split.new.header.parent"
+            isCommit -> "dialog.commit.header"
+            isNewParent -> "dialog.split.new.header.parent"
             parallelCheckBox.isSelected -> "dialog.split.new.header.parallel"
             else -> "dialog.split.new.header.child"
         }
         childHeaderLabel.setStyledText(newHeaderKey, sourceEntry.id, bold = true)
 
         val noteKey = when {
-            newParent -> "dialog.split.note.parent"
+            isCommit -> "dialog.commit.note"
+            isNewParent -> "dialog.split.note.parent"
             parallelCheckBox.isSelected -> "dialog.split.note.parallel"
             else -> "dialog.split.note.child"
         }
@@ -519,7 +563,11 @@ class SplitDialog(
         val childBlock = descriptionBlock(childHeaderLabel, childDescriptionEditor)
         val parentBlock = descriptionBlock(parentHeaderLabel, parentDescriptionEditor)
 
-        if (newParent) {
+        if (isCommit) {
+            // One description only: the committed (ticked) side. The new working copy stays
+            // undescribed, so there is no "stays" editor to show.
+            panel.add(childBlock)
+        } else if (isNewParent) {
             // parentHeaderLabel/parentDescriptionEditor is the *unticked* pane here, i.e. the
             // "Stays here" side - shown first (top) since it occupies the more-recent, unmoved
             // position, matching where it already sits in the log; childHeaderLabel/
@@ -537,11 +585,13 @@ class SplitDialog(
             panel.add(parentBlock)
         }
 
-        panel.add(Box.createVerticalStrut(JBUI.scale(4)))
+        if (!isCommit) {
+            panel.add(Box.createVerticalStrut(JBUI.scale(4)))
 
-        // Parallel checkbox.
-        parallelCheckBox.alignmentX = JPanel.LEFT_ALIGNMENT
-        panel.add(parallelCheckBox)
+            // Parallel checkbox.
+            parallelCheckBox.alignmentX = JPanel.LEFT_ALIGNMENT
+            panel.add(parallelCheckBox)
+        }
 
         return panel
     }
@@ -593,11 +643,14 @@ class SplitDialog(
         // mode - see class KDoc.
         if (included.isEmpty() && !isPartialSplit) {
             return ValidationInfo(
-                JujutsuBundle.message("dialog.split.validation.new.empty"),
+                JujutsuBundle.message(
+                    if (isCommit) "dialog.commit.validation.empty" else "dialog.split.validation.new.empty"
+                ),
                 fileSelection.changesTree
             )
         }
-        if (included.size == total && firstCommitOverrides.isEmpty()) {
+        // Committing everything is valid (`jj commit` with no fileset = describe + new).
+        if (!isCommit && included.size == total && firstCommitOverrides.isEmpty()) {
             return ValidationInfo(
                 JujutsuBundle.message("dialog.split.validation.stays.empty"),
                 fileSelection.changesTree
@@ -616,7 +669,7 @@ class SplitDialog(
         // depends on mode: in newParent mode, `-B` makes the ticked pane the new commit; in the
         // default mode, the unticked pane keeps the original ID and is what gets passed instead
         // (see SplitSpec's KDoc).
-        val selectedPaths = if (newParent) {
+        val selectedPaths = if (tickedIsLower) {
             ticked.map { it.filePath }
         } else {
             allChanges.map { it.filePath }.filter { it !in tickedPaths }
@@ -633,7 +686,7 @@ class SplitDialog(
                 changes = allChanges,
                 root = sourceEntry.repo.directory,
                 overrides = firstCommitOverrides,
-                isIncluded = { (it in tickedPaths) == newParent },
+                isIncluded = { (it in tickedPaths) == tickedIsLower },
                 isDeletion = { it.afterRevision == null },
                 contentFor = { change, landsInFirstCommit ->
                     if (landsInFirstCommit) previewController.cachedContents(change.filePath)?.after else null
@@ -649,17 +702,23 @@ class SplitDialog(
 
         // Route by role, not by pane: the selected side (see selectedPaths above) always gets
         // -m; the remaining side always gets the follow-up describe.
-        val selectedFieldText = if (newParent) childFieldText else parentFieldText
-        val remainingFieldText = if (newParent) parentFieldText else childFieldText
+        val selectedFieldText = if (tickedIsLower) childFieldText else parentFieldText
+        val remainingFieldText = if (tickedIsLower) parentFieldText else childFieldText
 
         result = SplitSpec(
             revision = sourceEntry.id,
             filePaths = selectedPaths,
             hunkSelection = hunkSelection,
             selectedDescription = Description(selectedFieldText),
-            remainingDescription = if (remainingFieldText != originalDesc) Description(remainingFieldText) else null,
-            parallel = if (newParent) false else parallelCheckBox.isSelected,
-            insertBefore = if (newParent) sourceEntry.id else null
+            // Commit leaves the new working copy undescribed: the "stays" editor is hidden.
+            remainingDescription = if (!isCommit && remainingFieldText != originalDesc) {
+                Description(remainingFieldText)
+            } else {
+                null
+            },
+            parallel = mode == SplitMode.NEW_CHILD && parallelCheckBox.isSelected,
+            insertBefore = if (isNewParent) sourceEntry.id else null,
+            commit = isCommit
         )
         super.doOKAction()
     }
