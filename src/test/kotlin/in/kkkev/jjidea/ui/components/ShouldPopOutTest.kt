@@ -42,4 +42,12 @@ class ShouldPopOutTest {
         pop(now = 1_000, suppressedUntil = 1_500) shouldBe false
         pop(now = 1_500, suppressedUntil = 1_500) shouldBe true
     }
+
+    @Test
+    fun `popup origin centres the field on the anchor and cancels the content padding`() {
+        popupOrigin(30, java.awt.Insets(6, 8, 6, 8), 24) shouldBe java.awt.Point(-8, -3)
+        popupOrigin(24, java.awt.Insets(6, 8, 6, 8), 24) shouldBe java.awt.Point(-8, -6)
+        // A taller field than its slot grows upward and downward equally.
+        popupOrigin(20, java.awt.Insets(9, 12, 9, 12), 30) shouldBe java.awt.Point(-12, -14)
+    }
 }

@@ -22,6 +22,9 @@ class LogSearchFieldTest {
     private fun field(collapsible: Boolean = true) =
         LogSearchField("Filter", revsetModeAvailable = true, collapsible = collapsible, project = project.get())
 
+    private fun LogSearchField.focusRequestTarget() =
+        UIUtil.findComponentOfType(this, RevsetTextField::class.java)!!.editorField
+
     private fun resize(field: LogSearchField, width: Int) {
         field.setSize(width, 30)
         field.doLayout()
@@ -48,6 +51,22 @@ class LogSearchFieldTest {
 
         resize(field, 900)
         field.isCollapsed shouldBe false
+    }
+
+    @Test
+    fun `is never taller than its own preferred height so a toolbar row cannot stretch it`() {
+        val field = field()
+
+        field.maximumSize.height shouldBe field.preferredSize.height
+        field.alignmentY shouldBe java.awt.Component.CENTER_ALIGNMENT
+    }
+
+    @Test
+    fun `focus is requested on the editor text field, which survives the editor being recreated`() {
+        val field = field()
+        val box = UIUtil.findComponentOfType(field, RevsetTextField::class.java)!!
+
+        field.focusRequestTarget() shouldBe box.editorField
     }
 
     @Test

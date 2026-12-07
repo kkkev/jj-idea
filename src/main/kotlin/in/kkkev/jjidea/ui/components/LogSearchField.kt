@@ -6,11 +6,13 @@ import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.ToggleAction
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.popup.JBPopup
 import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.openapi.ui.popup.JBPopupListener
 import com.intellij.openapi.ui.popup.LightweightWindowEvent
+import com.intellij.openapi.wm.IdeFocusManager
 import com.intellij.ui.DocumentAdapter
 import com.intellij.ui.JBColor
 import com.intellij.ui.SearchTextField
@@ -30,6 +32,7 @@ import java.awt.CardLayout
 import java.awt.Component
 import java.awt.Cursor
 import java.awt.Dimension
+import java.awt.Insets
 import java.awt.Point
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
@@ -255,6 +258,7 @@ class LogSearchField(
     internal val isCollapsed get() = collapsed
 
     init {
+        alignmentY = CENTER_ALIGNMENT
         cards.add(field, INLINE)
         cards.add(chip, CHIP)
         add(cards, BorderLayout.CENTER)
@@ -269,17 +273,21 @@ class LogSearchField(
             // The search box pops out into the wide popup the chip uses, so what's typed has room to be read.
             if (revsetModeAvailable) {
                 input.onActivated {
-                    if (shouldPopOut(
-                            collapsed,
-                            popup != null,
-                            isShowing,
-                            System.nanoTime(),
-                            popOutSuppressedUntil,
-                            field.width,
-                            JBUI.scale(POPUP_WIDTH)
-                        )
-                    ) {
-                        popOut()
+                    // Deferred so the press/focus event finishes on the inline editor before it is
+                    // reparented into the popup; the second event of a click then sees popup != null.
+                    ApplicationManager.getApplication().invokeLater {
+                        if (shouldPopOut(
+                                collapsed,
+                                popup != null,
+                                isShowing,
+                                System.nanoTime(),
+                                popOutSuppressedUntil,
+                                field.width,
+                                JBUI.scale(POPUP_WIDTH)
+                            )
+                        ) {
+                            popOut()
+                        }
                     }
                 }
             }
@@ -301,6 +309,10 @@ class LogSearchField(
     // width needed to expand again; only the minimum is the chip's.
     override fun getPreferredSize(): Dimension =
         Dimension(field.preferredSize.width, maxOf(field.preferredSize.height, chip.preferredSize.height))
+
+    // Never taller than the field itself: BoxLayout would otherwise stretch it to the toolbar row, so the
+    // inline box and the popup differ in height and the box jumps (GitHub #153).
+    override fun getMaximumSize(): Dimension = Dimension(Int.MAX_VALUE, preferredSize.height)
 
     override fun getMinimumSize(): Dimension =
         if (collapsible) Dimension(chip.minimumSize.width, preferredSize.height) else field.minimumSize
@@ -350,7 +362,7 @@ class LogSearchField(
         content.add(field, BorderLayout.CENTER)
         toolbar.updateActionsAsync()
         val created = JBPopupFactory.getInstance()
-            .createComponentPopupBuilder(content, input.focusComponent)
+            .createComponentPopupBuilder(content, input.focusRequestTarget)
             .setRequestFocus(true)
             .setFocusable(true)
             .setCancelOnClickOutside(true)
@@ -372,8 +384,15 @@ class LogSearchField(
             }
         )
         popup = created
-        // Overlay the chip (offsets cancel the content border) so the field expands in place rather than dropping a row.
-        created.show(RelativePoint(chip, Point(-JBUI.scale(8), -JBUI.scale(6))))
+        // Overlay the box's slot, centred on it, so the field expands in place rather than shifting.
+        created.show(
+            RelativePoint(cards, popupOrigin(cards.height, content.insets, field.preferredSize.height))
+        )
+        // The editor is recreated when the field is reparented, so focus is requested on the stable
+        // EditorTextField (not a stale content component) once the popup has settled: one click is enough.
+        IdeFocusManager.getGlobalInstance().doWhenFocusSettlesDown {
+            if (popup === created) input.focusRequestTarget.requestFocus()
+        }
     }
 
     /** Builds a [LogFilterMatcher] from the current text and toggles, or null for a blank query. */
@@ -441,6 +460,9 @@ private interface SearchInput {
     /** The component that takes keyboard focus. */
     val focusComponent: JComponent
 
+    /** A component to request focus on that stays valid when the field is reparented (an editor is recreated). */
+    val focusRequestTarget: JComponent
+
     /** Highlighting and completion on or off (only meaningful for a revset-capable input). */
     var highlighting: Boolean
 
@@ -483,6 +505,7 @@ private class PlainInput(historyKey: String?, popupAnchor: () -> Component?) : S
             searchTextField.text = value
         }
     override val focusComponent: JComponent get() = searchTextField.textEditor
+    override val focusRequestTarget: JComponent get() = searchTextField.textEditor
     override var highlighting = false
     override var onEscape: (() -> Unit)? = null
 
@@ -548,6 +571,7 @@ private class RevsetInput(
             revsetField.text = value
         }
     override val focusComponent: JComponent get() = revsetField.focusTarget
+    override val focusRequestTarget: JComponent get() = revsetField.editorField
     override var highlighting: Boolean
         get() = revsetField.highlightingEnabled
         set(value) {
@@ -621,3 +645,10 @@ internal fun shouldPopOut(
     inlineWidth: Int,
     popupWidth: Int
 ) = !collapsed && !popupShowing && showing && now >= suppressedUntil && inlineWidth < popupWidth
+
+/**
+ * Where to show the popup, relative to the anchor's top-left, so the field (inside [contentInsets] of padding)
+ * lands over the anchor with its vertical centre on the anchor's.
+ */
+internal fun popupOrigin(anchorHeight: Int, contentInsets: Insets, fieldHeight: Int) =
+    Point(-contentInsets.left, (anchorHeight - fieldHeight) / 2 - contentInsets.top)

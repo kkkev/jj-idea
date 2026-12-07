@@ -242,6 +242,8 @@ class UnifiedJujutsuLogPanel(project: Project, val config: LogWindowConfig) :
     // A hidden-selection report that arrived while [filterApplyPending]; re-requested once the answer is in.
     private var deferredHiddenKey: ChangeKey? = null
 
+    private var lastAppliedSearchText = ""
+
     private fun scheduleFilterApply(immediate: Boolean) {
         if (!initialFilterApplied) return
         filterApplyPending = true
@@ -253,8 +255,20 @@ class UnifiedJujutsuLogPanel(project: Project, val config: LogWindowConfig) :
     /** Has jj resolve the model's current filters; the matches arrive with the next [onDataLoaded]. */
     private fun applyFilterNow() {
         if (Disposer.isDisposed(this) || project.isDisposed) return
+        // Clearing the search drops jj's match window for the regular one, which may not hold the selected
+        // commit: remember it so it can be reselected in context afterwards (jj-idea-n5lz, GitHub #153).
+        val searchCleared = lastAppliedSearchText.isNotBlank() && searchField.text.isBlank()
+        val keepSelected = if (searchCleared) logTable.selectedEntry?.key else null
+        lastAppliedSearchText = searchField.text
         (dataLoader as UnifiedJujutsuLogDataLoader).applyFilter(logTable.logModel.filterState()) { errors ->
             filterApplyPending = false
+            // The rows jj just resolved sit in the (100 ms) apply queue; land them first, or the selection and
+            // scroll would be made against the stale filtered rows and the new layout never scrolled to.
+            if (keepSelected != null) flushApplyQueue()
+            // Not when a remaining chip filter hides it: clearing the text was no navigation, so no notification.
+            keepSelected
+                ?.takeUnless { logTable.logModel.isLoaded(it) && logTable.logModel.rowOf(it) == null }
+                ?.let { logTable.requestSelection(it) }
             deferredHiddenKey?.let {
                 deferredHiddenKey = null
                 logTable.requestSelection(it)
