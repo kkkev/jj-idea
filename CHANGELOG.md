@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-07
+
 ### Fixed
 - **Log search box shifted up and needed two clicks**: clicking a narrow search box popped it out slightly higher and without keyboard focus, so you had to click again before typing. It now pops out centred on the box, already focused, and stays aligned at other font sizes and zoom levels. ([#153](https://github.com/kkkev/jj-idea/issues/153))
 - **Clearing the search lost the selected commit**: search for a commit, select it, then clear the search and it is now still selected and scrolled into view in the full log, even if it lay outside the loaded rows. ([#153](https://github.com/kkkev/jj-idea/issues/153))
@@ -1098,7 +1100,8 @@ numerous improvements made during the 0.1.x development cycle.
 - Refactored log tab management
 - Change hashes from change IDs to commit IDs for platform compatibility
 
-[Unreleased]: https://github.com/kkkev/jj-idea/compare/v0.9.4...HEAD
+[Unreleased]: https://github.com/kkkev/jj-idea/compare/v0.9.5...HEAD
+[0.9.5]: https://github.com/kkkev/jj-idea/releases/tag/v0.9.5
 [0.9.4]: https://github.com/kkkev/jj-idea/releases/tag/v0.9.4
 [0.9.3]: https://github.com/kkkev/jj-idea/releases/tag/v0.9.3
 [0.9.2]: https://github.com/kkkev/jj-idea/releases/tag/v0.9.2
