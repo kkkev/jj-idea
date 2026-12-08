@@ -41,6 +41,10 @@ class JujutsuFileAnnotation(
     private val workingCopyChangeId: ChangeId? = null
 ) : FileAnnotation(project) {
     private val log = Logger.getInstance(javaClass)
+    private val customizer: JujutsuAnnotationCustomizer? = JujutsuAnnotationCustomizer.findFor(project, repo)
+    private val customAspects: Array<LineAnnotationAspect>? by lazy {
+        customizer?.createAspects(this, ::getAnnotationLine)
+    }
 
     override fun getFile() = file
 
@@ -48,16 +52,20 @@ class JujutsuFileAnnotation(
         ?.id
         ?.let(::ChangeIdRevisionNumber)
 
-    override fun getToolTip(lineNumber: Int): String? = null
+    override fun getToolTip(lineNumber: Int): String? =
+        customizer?.let { c -> getAnnotationLine(lineNumber)?.let { c.buildTooltip(project, it) } }
 
-    override fun getHtmlToolTip(lineNumber: Int) = getAnnotationLine(lineNumber)
-        ?.getHtmlTooltip(IssueLinkifier(IssueNavigationConfiguration.getInstance(project)))
+    override fun getHtmlToolTip(lineNumber: Int) =
+        getAnnotationLine(lineNumber)?.let { line ->
+            customizer?.buildHtmlTooltip(project, line)
+                ?: line.getHtmlTooltip(IssueLinkifier(IssueNavigationConfiguration.getInstance(project)))
+        }
 
     override fun getLineDate(lineNumber: Int) = getAnnotationLine(lineNumber)?.authorTimestamp?.toJavaDate()
 
     override fun getVcsKey() = vcsKey
 
-    override fun getAspects(): Array<LineAnnotationAspect> = arrayOf(
+    override fun getAspects(): Array<LineAnnotationAspect> = customAspects ?: arrayOf(
         ChangeIdAspect(),
         AuthorAspect(),
         AuthorInstantAspect(),

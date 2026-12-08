@@ -203,7 +203,18 @@ class JujutsuGraphAndDescriptionRenderer(
             return project.stateModel.danglingHeads.value[entry.repo]?.firstOrNull { it.id == entry.id }?.closest
         }
 
-        private fun buildTooltip(entry: LogEntry) = htmlString(linkifier = linkifier) {
+        private fun buildTooltip(entry: LogEntry): String {
+            if (!entry.pending) {
+                val project = (table as? JujutsuLogTable)?.project
+                if (project != null) {
+                    JujutsuLogPresentationCustomizer.customLogTooltipHtml(project, entry, ::danglingHeadClosest)
+                        ?.let { return it }
+                }
+            }
+            return buildDefaultTooltip(entry)
+        }
+
+        private fun buildDefaultTooltip(entry: LogEntry) = htmlString(linkifier = linkifier) {
             if (entry.pending) {
                 // No repo/author/id to show - appendSummaryAndStatuses already covers the whole
                 // tooltip content for a pending entry.

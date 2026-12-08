@@ -6,6 +6,7 @@ import com.intellij.openapi.components.State
 import com.intellij.openapi.components.Storage
 import com.intellij.openapi.components.StoragePathMacros
 import com.intellij.openapi.project.Project
+import com.intellij.serviceContainer.NonInjectable
 import com.intellij.util.xmlb.XmlSerializerUtil
 import `in`.kkkev.jjidea.JujutsuBundle
 import `in`.kkkev.jjidea.jj.Expression
@@ -33,10 +34,25 @@ import kotlin.time.Duration.Companion.seconds
         Storage("jujutsu.xml", deprecated = true)
     ]
 )
-class JujutsuSettings : PersistentStateComponent<JujutsuSettingsState> {
+class JujutsuSettings private constructor(
+    private val project: Project?,
+    @Suppress("UNUSED_PARAMETER") marker: Unit
+) : PersistentStateComponent<JujutsuSettingsState> {
+    constructor(project: Project) : this(project, Unit)
+
+    @NonInjectable
+    constructor() : this(null, Unit)
+
     private var state = JujutsuSettingsState()
 
     override fun getState(): JujutsuSettingsState = state
+
+    override fun noStateLoaded() {
+        val p = project ?: return
+        if (JujutsuSettingsDefaultsProvider.applyDefaults(p, state)) {
+            state.settingsVersion = CURRENT_SETTINGS_VERSION
+        }
+    }
 
     override fun loadState(state: JujutsuSettingsState) {
         // Migration v1: users who never changed from 50 get bumped to 500
@@ -72,7 +88,7 @@ class JujutsuSettings : PersistentStateComponent<JujutsuSettingsState> {
         // Migration v4: create default log window, folding in any saved column widths
         if (state.settingsVersion < 4 && state.logWindows.isEmpty()) {
             state.logWindows.add(
-                LogWindowConfig(
+                newLogWindowConfig(
                     id = DEFAULT_LOG_WINDOW_ID,
                     name = JujutsuBundle.message("log.window.default.name"),
                     columnWidths = state.columnWidths.toMutableMap()
@@ -80,7 +96,7 @@ class JujutsuSettings : PersistentStateComponent<JujutsuSettingsState> {
             )
         }
 
-        state.settingsVersion = 4
+        state.settingsVersion = CURRENT_SETTINGS_VERSION
         XmlSerializerUtil.copyBean(state, this.state)
     }
 
@@ -97,6 +113,18 @@ class JujutsuSettings : PersistentStateComponent<JujutsuSettingsState> {
         state.logWindows.removeIf { it.id == id }
     }
 
+    fun newLogWindowConfig(
+        id: String,
+        name: String,
+        columnWidths: MutableMap<String, Int> = mutableMapOf()
+    ): LogWindowConfig = LogWindowConfig(
+        id = id,
+        name = name,
+        columnWidths = columnWidths
+    ).also { config ->
+        project?.let { JujutsuSettingsDefaultsProvider.applyLogWindowDefaults(it, config) }
+    }
+
     /**
      * Returns the persisted default window config, creating one if none exists yet.
      * The default window (id = [DEFAULT_LOG_WINDOW_ID]) is never closeable.
@@ -104,7 +132,7 @@ class JujutsuSettings : PersistentStateComponent<JujutsuSettingsState> {
     fun ensureDefaultWindow(): LogWindowConfig {
         val existing = state.logWindows.firstOrNull { it.id == DEFAULT_LOG_WINDOW_ID }
         if (existing != null) return existing
-        val default = LogWindowConfig(
+        val default = newLogWindowConfig(
             id = DEFAULT_LOG_WINDOW_ID,
             name = JujutsuBundle.message("log.window.default.name")
         )
@@ -205,6 +233,7 @@ class JujutsuSettings : PersistentStateComponent<JujutsuSettingsState> {
 
     companion object {
         const val DEFAULT_LOG_WINDOW_ID = "default"
+        private const val CURRENT_SETTINGS_VERSION = 4
         const val OP_HEAD_POLL_MIN_SECONDS = 5
         const val OP_HEAD_POLL_MAX_SECONDS = 600
         const val OP_HEAD_POLL_DEFAULT_SECONDS = 10
