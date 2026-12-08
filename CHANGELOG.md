@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Elided edges missing on rows loaded later, or when the revset is in Scope**: a trunk with many branch points kept a faded stub on every branch point past the first few hundred as the log paged in, and a revset typed into the tab's Scope (with the Log revset left at `all()`) only joined commits that happened to be loaded. Every parent the log revset or the Scope excludes now gets its wavy edge to the nearest visible ancestor, on every page. The edge lookups also all read the repository at one point in time, so a fetch landing mid-way can't mix two states. ([#131](https://github.com/kkkev/jj-idea/issues/131))
+
 ### Added
 - **Commit…**: commit part of the working copy and carry on with the rest, like `jj commit`. Commit… in the Working Copy toolbar, on the `@` row of the log, or on selected files opens the Split into New Parent dialog with a single description: the ticked files and hunks keep the working copy's change ID and get the description, and everything else moves to a new working-copy change on top. Unlike Split into New Parent, the new working copy gets its own author date, so a series of commits made during the day no longer all share the time the working copy was first edited. A keymap-assignable **Commit Working Copy…** action is also available (unbound; Cmd/Ctrl+K stays on Describe). Thanks to @samogot for the request and the original pull request. ([#157](https://github.com/kkkev/jj-idea/issues/157))
 

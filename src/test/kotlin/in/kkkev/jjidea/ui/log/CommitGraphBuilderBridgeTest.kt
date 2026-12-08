@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test
  * A plain stub, not a mockk: every ChangeKey hash/equals in a 20k-row layout would otherwise be a recorded mock
  * invocation, which exhausted the test JVM's heap when run with the rest of the suite.
  */
-private val BRIDGE_TEST_REPO: JujutsuRepository = object : JujutsuRepository {
+internal val BRIDGE_TEST_REPO: JujutsuRepository = object : JujutsuRepository {
     override val displayName get() = throw UnsupportedOperationException()
     override val project get() = throw UnsupportedOperationException()
     override val directory get() = throw UnsupportedOperationException()
