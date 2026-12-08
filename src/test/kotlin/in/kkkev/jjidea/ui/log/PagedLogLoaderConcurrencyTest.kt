@@ -215,6 +215,7 @@ class PagedLogLoaderConcurrencyTest {
 
         val freeStored = CountDownLatch(1)
         every { free.repo.logCache.store(any()) } answers { freeStored.countDown() }
+        every { free.repo.logCache.replace(any()) } answers { freeStored.countDown() }
         log.loadMore() // free's repo has its own lock — must not wait behind blocked's
 
         freeStored.await(2, TimeUnit.SECONDS) shouldBe true // free's fetch completed while blocked was still held

@@ -127,6 +127,12 @@ class RevsetLogFilterLoaderTest {
         every { repo.logCache } returns mockk<LogCache>(relaxed = true) {
             every { store(any()) } answers { synchronized(cache) { cache.addAll(firstArg<List<LogEntry>>()) } }
             every { clear() } answers { synchronized(cache) { cache.clear() } }
+            every { replace(any()) } answers {
+                synchronized(cache) {
+                    cache.clear()
+                    cache.addAll(firstArg<List<LogEntry>>())
+                }
+            }
             every { all } answers { synchronized(cache) { cache.distinctBy { it.key } } }
             every { reload() } answers {
                 synchronized(cache) {

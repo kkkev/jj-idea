@@ -56,12 +56,23 @@ interface LogCache {
     fun reload(): List<LogEntry>
 
     /**
-     * Populate the cache with freshly fetched entries.
+     * Add freshly fetched entries to the cache.
      * Called by data loaders after a `jj log` fetch; general consumers should use [all] or [get].
+     * Stores never reorder: an entry already cached keeps its position (its data is refreshed), and new
+     * entries are appended. A full load that defines the order uses [replace] instead (GitHub #158).
      * Always call from a background thread.
      */
     @RequiresBackgroundThread
     fun store(entries: List<LogEntry>)
+
+    /**
+     * Atomically replace the whole cache contents - entries, indexes and order - with [entries], in the given
+     * order. Unlike `clear()` followed by [store], no reader or concurrent [store] can observe (or interleave
+     * with) an empty or partial cache in between.
+     * Always call from a background thread.
+     */
+    @RequiresBackgroundThread
+    fun replace(entries: List<LogEntry>)
 
     /**
      * Evict all cached entries. Call after any VCS operation.
@@ -77,9 +88,9 @@ internal class RepoLogCache(private val repo: JujutsuRepository) : LogCache {
     private val byCommitId = ConcurrentHashMap<CommitId, ChangeId>()
     private val byBookmark = ConcurrentHashMap<BookmarkName, ChangeId>()
 
-    // Tracks insertion order so snapshot() returns entries in the same order they were stored
-    // (topological order from the data loader). LinkedHashSet gives O(1) remove+reinsert vs the
-    // O(n) filterNot+concat that a List requires. All reads and writes synchronize on orderedIds.
+    // Tracks insertion order so snapshot() returns entries in the order they were first stored
+    // (topological order from the data loader). Append-only: re-storing an id never moves it
+    // (GitHub #158); only replace() redefines the order. All order changes synchronize on orderedIds.
     private val orderedIds = LinkedHashSet<ChangeId>()
 
     init {
@@ -92,11 +103,17 @@ internal class RepoLogCache(private val repo: JujutsuRepository) : LogCache {
     override val all: List<LogEntry>
         get() {
             snapshot()?.let { return it }
-            val settings = JujutsuSettings.getInstance(repo.project)
-            val revset = settings.logRevset(repo).let { if (it.isBlank()) Revset.Default else Expression(it) }
-            val limit = settings.logChangeLimit(repo)
-            return fetch(revset, limit = limit)
+            return fetchAll()
         }
+
+    // A full fetch defines the cache order, so it replaces rather than appends.
+    private fun fetchAll(): List<LogEntry> {
+        val settings = JujutsuSettings.getInstance(repo.project)
+        val revset = settings.logRevset(repo).let { if (it.isBlank()) Revset.Default else Expression(it) }
+        val limit = settings.logChangeLimit(repo)
+        return topologicalSort(repo.logService.getLog(revset = revset, limit = limit, quiet = false).getOrThrow())
+            .also(this::replace)
+    }
 
     override fun get(revision: Revision): LogEntry = requireNotNull(
         when (revision) {
@@ -150,12 +167,32 @@ internal class RepoLogCache(private val repo: JujutsuRepository) : LogCache {
         fetch(revset)
     }
 
-    override fun reload(): List<LogEntry> {
-        clear()
-        return all
-    }
+    // Fetch first, then swap atomically: the cache is never empty or partial in between, and the
+    // resulting order is the fetched order regardless of concurrent stores.
+    override fun reload(): List<LogEntry> = fetchAll()
 
     override fun store(entries: List<LogEntry>) {
+        synchronized(orderedIds) {
+            index(entries)
+            // add() on an id already present is a no-op, so existing entries keep their position.
+            for (entry in entries) orderedIds.add(entry.id)
+        }
+        log.debug("Stored ${entries.size} entries (repo=${repo.displayName})")
+    }
+
+    override fun replace(entries: List<LogEntry>) {
+        synchronized(orderedIds) {
+            store.clear()
+            byCommitId.clear()
+            byBookmark.clear()
+            orderedIds.clear()
+            index(entries)
+            for (entry in entries) orderedIds.add(entry.id)
+        }
+        log.debug("Replaced cache with ${entries.size} entries (repo=${repo.displayName})")
+    }
+
+    private fun index(entries: List<LogEntry>) {
         // A hidden commit shares its change id with the visible one; storing it would replace that entry.
         for (entry in entries.filterNot { it.isHidden }) {
             store[entry.id]?.bookmarks?.forEach { byBookmark.remove(it.name) }
@@ -163,13 +200,6 @@ internal class RepoLogCache(private val repo: JujutsuRepository) : LogCache {
             byCommitId[entry.commitId] = entry.id
             entry.bookmarks.forEach { byBookmark[it.name] = entry.id }
         }
-        synchronized(orderedIds) {
-            for (entry in entries) {
-                orderedIds.remove(entry.id)
-                orderedIds.add(entry.id)
-            }
-        }
-        log.debug("Stored ${entries.size} entries (repo=${repo.displayName})")
     }
 
     override fun clear() {

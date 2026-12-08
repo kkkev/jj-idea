@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Commit…**: commit part of the working copy and carry on with the rest, like `jj commit`. Commit… in the Working Copy toolbar, on the `@` row of the log, or on selected files opens the Split into New Parent dialog with a single description: the ticked files and hunks keep the working copy's change ID and get the description, and everything else moves to a new working-copy change on top. Unlike Split into New Parent, the new working copy gets its own author date, so a series of commits made during the day no longer all share the time the working copy was first edited. A keymap-assignable **Commit Working Copy…** action is also available (unbound; Cmd/Ctrl+K stays on Describe). Thanks to @samogot for the request and the original pull request. ([#157](https://github.com/kkkev/jj-idea/issues/157))
 
+### Fixed
+- **Working-copy change jumped to the bottom of the log**: after a push or upload, your current change could briefly appear below all other mutable changes until the next refresh. The log now keeps its order when entries are refreshed. ([#158](https://github.com/kkkev/jj-idea/issues/158))
+
 ## [0.9.5] - 2026-12-07
 
 ### Fixed

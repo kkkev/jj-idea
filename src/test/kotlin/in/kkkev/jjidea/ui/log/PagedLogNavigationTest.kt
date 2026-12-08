@@ -68,6 +68,11 @@ class PagedLogNavigationTest {
             entries.forEach { stored[it.id] = it }
         }
 
+        override fun replace(entries: List<LogEntry>) {
+            stored.clear()
+            store(entries)
+        }
+
         override fun clear() = stored.clear()
     }
 

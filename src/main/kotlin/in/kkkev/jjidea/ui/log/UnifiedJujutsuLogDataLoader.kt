@@ -401,8 +401,7 @@ class UnifiedJujutsuLogDataLoader(
             return repo.logCache.reload()
         }
         pagedWindowByRepo[repo] = window
-        repo.logCache.clear()
-        repo.logCache.store(entries)
+        repo.logCache.replace(entries)
         return entries
     }
 
@@ -887,8 +886,7 @@ class UnifiedJujutsuLogDataLoader(
             return false
         }
         olderPages.forEach { window.recordPage(it) }
-        repo.logCache.clear()
-        repo.logCache.store(window.entries)
+        repo.logCache.replace(window.entries)
         return true
     }
 
@@ -919,8 +917,7 @@ class UnifiedJujutsuLogDataLoader(
                 freshWindows.forEach { (repo, window) ->
                     lockFor(repo).withLock {
                         pagedWindowByRepo[repo] = window
-                        repo.logCache.clear()
-                        repo.logCache.store(window.entries)
+                        repo.logCache.replace(window.entries)
                     }
                 }
                 rewalkFilters(repos)
@@ -1234,8 +1231,7 @@ class UnifiedJujutsuLogDataLoader(
         }
         if (window.pageCount <= before) return null
         val newPage = window.pages.last()
-        repo.logCache.clear()
-        repo.logCache.store(entries)
+        repo.logCache.replace(entries)
         return newPage
     }
 }

@@ -89,7 +89,7 @@ class RepoLogCacheScaleTest {
     @Test
     fun `incremental store stays correctly ordered and deduplicated at N (no O(n^2) order rebuild)`() {
         val n = 20_000
-        // N successive single-entry stores exercise the LinkedHashSet remove+reinsert path
+        // N successive single-entry stores exercise the LinkedHashSet append-only path
         // (replaced the O(n^2) filterNot+concat order rebuild fixed in jj-idea-iivd).
         repeat(n) { i -> cache.store(listOf(entry("c$i"))) }
 

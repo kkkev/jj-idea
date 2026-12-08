@@ -115,6 +115,7 @@ class PagedLogRevsetChangeTest {
         val reloads = AtomicInteger()
         every { repo.logCache } returns mockk<LogCache>(relaxed = true) {
             every { store(any()) } answers { storedDepths.add(firstArg<List<LogEntry>>().size) }
+            every { replace(any()) } answers { storedDepths.add(firstArg<List<LogEntry>>().size) }
             every { reload() } answers {
                 reloads.incrementAndGet()
                 chain

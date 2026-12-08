@@ -272,6 +272,45 @@ class RepoLogCacheTest {
         cache[e.id]?.commitId shouldBe updated.commitId
     }
 
+    @Test
+    fun `re-storing a cached entry keeps its position but refreshes its data`() {
+        val a = entry("a")
+        val b = entry("b")
+        val c = entry("c")
+        cache.store(listOf(a, b, c))
+        val a2 = entry("a", commitId = "commit-a-v2")
+        cache.store(listOf(a2))
+
+        cache.all shouldBe listOf(a2, b, c)
+    }
+
+    @Test
+    fun `fetching the working copy by revision does not move it`() {
+        val wc = entry("wc", parentIds = listOf("p"))
+        val p = entry("p")
+        cache.store(listOf(wc, p))
+        val wc2 = entry("wc", commitId = "commit-wc-v2", parentIds = listOf("p"))
+        every { logService.getLog(revset = WorkingCopy, quiet = true) } returns Result.success(listOf(wc2))
+
+        cache[WorkingCopy] shouldBe wc2
+
+        cache.all shouldBe listOf(wc2, p)
+    }
+
+    @Test
+    fun `replace swaps contents and order and drops old indexes`() {
+        val old = entry("old", bookmarks = listOf(bookmark("gone")))
+        cache.store(listOf(old))
+        val x = entry("x")
+        val y = entry("y")
+
+        cache.replace(listOf(y, x))
+
+        cache.all shouldBe listOf(y, x)
+        every { logService.getLog(revset = any<Revision>(), quiet = true) } returns Result.success(emptyList())
+        shouldThrow<IllegalArgumentException> { cache[BookmarkName("gone")] }
+    }
+
     // ─── loadContext ─────────────────────────────────────────────────────────
 
     @Test
@@ -319,6 +358,21 @@ class RepoLogCacheTest {
     }
 
     // ─── reload ───────────────────────────────────────────────────────────────
+
+    @Test
+    fun `reload order is the fetched order even if an entry is stored during the fetch`() {
+        val child = entry("child", parentIds = listOf("p"))
+        val p = entry("p", immutable = true)
+        stubSettings()
+        every { logService.getLog(revset = Revset.Default, limit = 100) } answers {
+            cache.store(listOf(child)) // concurrent store (e.g. a working-copy refresh) mid-fetch
+            Result.success(listOf(p, child))
+        }
+
+        cache.reload() shouldBe listOf(child, p)
+
+        cache.all shouldBe listOf(child, p)
+    }
 
     @Test
     fun `reload evicts existing entries and re-fetches from logService`() {

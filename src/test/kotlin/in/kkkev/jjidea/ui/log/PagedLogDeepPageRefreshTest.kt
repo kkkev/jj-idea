@@ -119,6 +119,7 @@ class PagedLogDeepPageRefreshTest {
         val stored = CopyOnWriteArrayList<List<LogEntry>>()
         every { repo.logCache } returns mockk<LogCache>(relaxed = true) {
             every { store(any()) } answers { stored.add(firstArg<List<LogEntry>>()) }
+            every { replace(any()) } answers { stored.add(firstArg<List<LogEntry>>()) }
             // The full merge re-reads the cache, so it must serve what was last stored.
             every { all } answers { stored.lastOrNull() ?: emptyList() }
         }
