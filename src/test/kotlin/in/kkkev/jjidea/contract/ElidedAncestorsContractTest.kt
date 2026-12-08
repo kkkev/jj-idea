@@ -1,7 +1,9 @@
 package `in`.kkkev.jjidea.contract
 
+import com.intellij.openapi.vcs.FilePath
 import com.intellij.openapi.vfs.VirtualFile
 import `in`.kkkev.jjidea.jj.ChangeId
+import `in`.kkkev.jjidea.jj.CommandExecutor
 import `in`.kkkev.jjidea.jj.Expression
 import `in`.kkkev.jjidea.jj.JujutsuRepository
 import `in`.kkkev.jjidea.jj.Revset
@@ -29,12 +31,34 @@ class ElidedAncestorsContractTest {
     private lateinit var jj: JjCli
     private lateinit var logService: CliLogService
 
+    /** Counts `jj log` invocations; MockK can't match the Revset value class, so this delegates by hand. */
+    private class CountingExecutor(private val real: CommandExecutor) : CommandExecutor by real {
+        var logCalls = 0
+        val operations = mutableListOf<OperationId?>()
+
+        override fun log(
+            revset: Revset,
+            template: String?,
+            filePaths: List<FilePath>,
+            limit: Int?,
+            quiet: Boolean,
+            atOperation: OperationId?
+        ): CommandExecutor.CommandResult {
+            logCalls++
+            operations += atOperation
+            return real.log(revset, template, filePaths, limit, quiet, atOperation)
+        }
+    }
+
+    private lateinit var executor: CountingExecutor
+
     private fun setUp() {
         jj = JjCli(tempDir)
         jj.init()
         val root = mockk<VirtualFile> { every { path } returns tempDir.toString() }
+        executor = CountingExecutor(CliExecutor(root))
         val repo = mockk<JujutsuRepository> {
-            every { commandExecutor } returns CliExecutor(root)
+            every { commandExecutor } returns executor
             every { directory } returns root
         }
         logService = CliLogService(repo)
@@ -104,6 +128,76 @@ class ElidedAncestorsContractTest {
         val result = logService.getElidedAncestors(Expression("base"), listOf(xGap, yGap)).getOrThrow()
 
         result.shouldContainExactly(mapOf(xGap to listOf(idOf("base")), yGap to listOf(idOf("base"))))
+    }
+
+    @Test
+    fun `more excluded ids than one bridge call and the old total cap are all answered`() {
+        setUp()
+        jj.newChange("base")
+        jj.bookmarkCreate("base")
+        val count = 300 // > 256, the old per-invocation cap, and > 64 per jj call
+        val gaps = (0 until count).map { i ->
+            jj.run("new", "base", "-m", "gap $i")
+            idOf("@")
+        }
+
+        val result = logService.getElidedAncestors(Expression("base"), gaps).getOrThrow()
+
+        result.keys shouldBe gaps.toSet()
+        val base = idOf("base")
+        result.values.all { it == listOf(base) } shouldBe true
+    }
+
+    @Test
+    fun `jj is called once to classify plus once per 64 excluded ids`() {
+        setUp()
+        jj.newChange("base")
+        jj.bookmarkCreate("base")
+        val gaps = (0 until 150).map { i ->
+            jj.run("new", "base", "-m", "gap $i")
+            idOf("@")
+        }
+        executor.logCalls = 0
+        executor.operations.clear()
+
+        logService.getElidedAncestors(Expression("base"), gaps).getOrThrow()
+
+        // Scale (CLAUDE.md): one classify call (<= 500 ids) + ceil(150 / 64) = 3 bridge calls, whatever the page size.
+        executor.logCalls shouldBe 1 + 3
+        // jj-idea-dpdd: all of them read one operation, so a write between two calls can't mix repo states.
+        executor.operations.toSet().size shouldBe 1
+        (executor.operations.first() != null) shouldBe true
+    }
+
+    @Test
+    fun `a write between the queries does not leak into an already-pinned answer`() {
+        setUp()
+        jj.newChange("base")
+        jj.bookmarkCreate("base")
+        jj.run("new", "base", "-m", "gap")
+        val gap = idOf("@")
+        val before = logService.getElidedAncestors(Expression("base"), listOf(gap)).getOrThrow()
+
+        // An --at-operation read of an old operation sees the old repo even after the repo moves on.
+        val oldOp = (executor.opLog(1, "id") as CommandExecutor.CommandResult.Success).stdout.trim()
+        jj.run("new", "-m", "moved on")
+        val pinned = executor.log(
+            Expression("@"),
+            "change_id.short() ++ \"\\n\"",
+            emptyList(),
+            null,
+            false,
+            OperationId(oldOp)
+        ) as CommandExecutor.CommandResult.Success
+
+        val unpinned = executor.log(
+            Expression("@"),
+            "change_id.short() ++ \"\\n\""
+        ) as CommandExecutor.CommandResult.Success
+
+        gap.full.startsWith(pinned.stdout.trim()) shouldBe true // still the old working copy
+        gap.full.startsWith(unpinned.stdout.trim()) shouldBe false // the repo did move on
+        before.keys shouldBe setOf(gap)
     }
 
     @Test

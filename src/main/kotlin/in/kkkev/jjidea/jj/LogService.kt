@@ -102,6 +102,8 @@ interface LogService {
      * jj's elided-edge targets (jj-idea-5syz, GitHub #131): for each of [ids] that [scope] *excludes*, the nearest
      * ancestors that [scope] includes - the commits jj draws a `~ (elided revisions)` edge to. Ids [scope] includes,
      * or merely hasn't paged in yet, are absent; an excluded id with no included ancestor maps to an empty list.
+     * Every excluded id in [ids] is answered, however many (one jj call per 64) - callers record an id as asked once
+     * this returns, so one left out would keep its stub for good (jj-idea-p5pq).
      * A failure to resolve the scope (e.g. a `revsets.log` that can't be read) yields an empty success, so the
      * caller keeps today's NOT_LOADED stubs. Costs no jj call when [scope] is `all()`.
      */

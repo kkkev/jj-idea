@@ -156,10 +156,11 @@ class CliLogService(private val repo: JujutsuRepository) : LogService {
             excluded += getChangeIds(revset, quiet = true).getOrElse { return Result.failure(it) }
         }
         if (excluded.isEmpty()) return Result.success(emptyMap())
-        // Step 2: each excluded id's nearest in-scope ancestors, capped so a wide frontier can't make one huge call.
-        val capped = excluded.take(BRIDGE_TOTAL_CAP)
+        // Step 2: each excluded id's nearest in-scope ancestors, BRIDGE_CHUNK per jj call so a wide page can't make one
+        // huge call. Every excluded id is answered: the loader records an id as asked once this returns, so one left
+        // out here would keep its stub for good (jj-idea-p5pq).
         val result = LinkedHashMap<ChangeId, List<ChangeId>>()
-        for (chunk in capped.chunked(BRIDGE_CHUNK)) {
+        for (chunk in excluded.chunked(BRIDGE_CHUNK)) {
             val heads = chunk.map { "heads(($resolved) & ::present($it))" }
             val marker = logTemplates.stringField(
                 chunk.indices.joinToString(" ++ ") { i ->
@@ -723,9 +724,6 @@ class CliLogService(private val repo: JujutsuRepository) : LogService {
 
         /** [getElidedAncestors]: excluded ids per bridge call - each costs one `heads(R & ::e)` walk in jj. */
         const val BRIDGE_CHUNK = 64
-
-        /** [getElidedAncestors]: excluded ids bridged per invocation; the rest keep their stub. */
-        const val BRIDGE_TOTAL_CAP = 256
 
         /**
          * Repo paths whose jj backend cannot evaluate the pushed-ancestor revset
