@@ -406,7 +406,8 @@ class UnifiedJujutsuLogPanel(project: Project, val config: LogWindowConfig) :
         // Store the full-set graph before setEntries() so refreshDisplayedGraph() can reuse it
         // immediately when no filter is active.
         fullGraphNodes = newData.graphNodes
-        elidedBridges = newData.elidedBridges
+        // jj-idea-6qmm: the filter's own bridges win where both know a parent - the filter is the narrower revset.
+        elidedBridges = newData.elidedBridges + newData.filterBridges
         logTable.setEntries(newData.entries, newData.filterMatches)
         // Rebuild immediately (no debounce) to handle any filter that was restored from config
         // before the first load, and to replace any graph from a previous load.

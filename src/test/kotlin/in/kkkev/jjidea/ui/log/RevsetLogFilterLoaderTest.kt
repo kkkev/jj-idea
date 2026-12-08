@@ -49,6 +49,7 @@ class RevsetLogFilterLoaderTest {
     private inner class FakeLogService(private val chain: List<LogEntry>) : LogService by mockk(relaxed = true) {
         val headsCalls = AtomicInteger()
         val pageCalls = CopyOnWriteArrayList<Pair<String, Int?>>()
+        val elidedAsks = CopyOnWriteArrayList<Pair<String, List<String>>>()
 
         private fun predicate(revset: String): (Int) -> Boolean = when {
             "author_email(" in revset -> { i -> i % 5 == 0 }
@@ -67,6 +68,21 @@ class RevsetLogFilterLoaderTest {
             val start = ids(parts[0]).minOrNull() ?: 0
             val excluded = parts.getOrNull(1)?.let(::ids)?.toSet() ?: emptySet()
             return chain.indices.filter { it >= start && it !in excluded }.filter(predicate(revset))
+        }
+
+        // jj-idea-6qmm: a commit the scope excludes maps to its nearest older commit the scope includes.
+        override fun getElidedAncestors(
+            scope: Revset,
+            ids: Collection<ChangeId>
+        ): Result<Map<ChangeId, List<ChangeId>>> {
+            elidedAsks += scope.toString() to ids.map { it.full }
+            val included = predicate(scope.toString())
+            return Result.success(
+                ids.filter { !included(index(it.full)) }.associateWith { id ->
+                    chain.indices.firstOrNull { it > index(id.full) && included(it) }?.let { listOf(chain[it].id) }
+                        .orEmpty()
+                }
+            )
         }
 
         override fun getLogHeads(revset: Revset, quiet: Boolean): Result<List<ChangeId>> {
@@ -356,5 +372,41 @@ class RevsetLogFilterLoaderTest {
 
         firstReported shouldBe false
         published.last().filterMatches.shouldBeNull()
+    }
+
+    @Test
+    fun `a filtered view bridges the parents its filter excludes, against the filter's own revset`() {
+        val loader = loader()
+        loader.loadCommits()
+        drainBackgroundLoads(500)
+
+        loader.applyFilter(aliceFilter) // matches a-0, a-5, a-10; the base window holds a-0..a-2
+        drainBackgroundLoads(500)
+
+        fun key(i: Int) = ChangeKey(repoRef, ChangeId("a-$i", "a-$i"))
+        // a-0 -> a-1 -> a-2 are loaded and hidden, so a-3 is the unloaded parent reachable below a-0.
+        published.last().filterBridges shouldBe mapOf(
+            key(3) to listOf(key(5)),
+            key(6) to listOf(key(10)),
+            key(11) to listOf(key(15))
+        )
+        // Asked once each, against a revset that carries the filter - not the log revset alone.
+        val asks = service.elidedAsks.filter { "author_email(" in it.first }
+        asks.flatMap { it.second }.sorted() shouldBe listOf("a-11", "a-3", "a-6")
+    }
+
+    @Test
+    fun `clearing the filter drops its bridges`() {
+        val loader = loader()
+        loader.loadCommits()
+        drainBackgroundLoads(500)
+        loader.applyFilter(aliceFilter)
+        drainBackgroundLoads(500)
+        published.last().filterBridges.isEmpty() shouldBe false
+
+        loader.applyFilter(LogFilterState())
+        drainBackgroundLoads(500)
+
+        published.last().filterBridges.isEmpty() shouldBe true
     }
 }

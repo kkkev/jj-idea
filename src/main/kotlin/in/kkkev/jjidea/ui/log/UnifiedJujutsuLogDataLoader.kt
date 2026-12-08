@@ -63,7 +63,13 @@ class UnifiedJujutsuLogDataLoader(
          * jj-idea-5syz: for each parent the log revset excludes, its nearest in-revset ancestors - see
          * [CommitGraphBuilder.buildGraph]. The panel feeds them back when it re-lays out a filtered view.
          */
-        val elidedBridges: Map<ChangeKey, List<ChangeKey>> = emptyMap()
+        val elidedBridges: Map<ChangeKey, List<ChangeKey>> = emptyMap(),
+        /**
+         * jj-idea-6qmm: like [elidedBridges], but against the active filter's revset (Scope, search, chips) instead
+         * of the log revset - the nearest in-filter ancestors of parents a filtered view cannot see. Empty without a
+         * filter. The panel lays out its filtered graph with these layered over [elidedBridges].
+         */
+        val filterBridges: Map<ChangeKey, List<ChangeKey>> = emptyMap()
     )
 
     @Volatile
@@ -107,32 +113,79 @@ class UnifiedJujutsuLogDataLoader(
                 .filter { it !in state.classified }
                 .distinct()
                 .toList()
-            if (candidates.isEmpty()) continue
-            // Cosmetic enrichment: whatever goes wrong here (a jj failure, an unreadable revsets.log) must never
-            // fail the merge it decorates - those parents just keep today's stubs.
-            val found = try {
-                repo.logService.getElidedAncestors(scope, candidates).getOrElse {
-                    log.info("Elided-ancestor lookup failed for ${repo.displayName}: ${it.message}")
-                    emptyMap()
-                }
-            } catch (e: ProcessCanceledException) {
-                throw e
-            } catch (e: Exception) {
-                log.warn("Elided-ancestor lookup threw for ${repo.displayName}", e)
+            bridgeCandidates(repo, state, candidates)
+        }
+        return bridgesAsKeys(bridgeStateByRepo)
+    }
+
+    /**
+     * Asks jj about [candidates] (parents not yet in [state]) and records the answers in [state]. Every candidate is
+     * recorded as asked, whatever jj answers, so it costs one query per generation. Cosmetic enrichment: whatever
+     * goes wrong here (a jj failure, an unreadable revsets.log) must never fail the merge it decorates - those
+     * parents just keep today's NOT_LOADED stubs.
+     */
+    private fun bridgeCandidates(repo: JujutsuRepository, state: BridgeState, candidates: List<ChangeId>) {
+        if (candidates.isEmpty()) return
+        val found = try {
+            repo.logService.getElidedAncestors(state.scope, candidates).getOrElse {
+                log.info("Elided-ancestor lookup failed for ${repo.displayName}: ${it.message}")
                 emptyMap()
             }
-            state.classified += candidates
-            found.forEach { (excluded, ancestors) ->
-                if (ancestors.isEmpty()) return@forEach
-                state.bridges[excluded] = ancestors
-                state.targets += ancestors
-            }
+        } catch (e: ProcessCanceledException) {
+            throw e
+        } catch (e: Exception) {
+            log.warn("Elided-ancestor lookup threw for ${repo.displayName}", e)
+            emptyMap()
         }
-        return bridgeStateByRepo.entries.flatMap { (repo, state) ->
+        state.classified += candidates
+        found.forEach { (excluded, ancestors) ->
+            if (ancestors.isEmpty()) return@forEach
+            state.bridges[excluded] = ancestors
+            state.targets += ancestors
+        }
+    }
+
+    private fun bridgesAsKeys(states: Map<JujutsuRepository, BridgeState>): Map<ChangeKey, List<ChangeKey>> =
+        states.entries.flatMap { (repo, state) ->
             state.bridges.map { (excluded, ancestors) ->
                 ChangeKey(repo, excluded) to ancestors.map { ChangeKey(repo, it) }
             }
         }.toMap()
+
+    /** jj-idea-6qmm: per repo, the filter revset's bridge state; see [resolveFilterBridges]. Under [mergeLock]. */
+    private val filterBridgeStateByRepo = ConcurrentHashMap<JujutsuRepository, BridgeState>()
+
+    /**
+     * jj-idea-6qmm (GitHub #131): the filtered view's elided edges. A visible (filter-matching) row's parent is often
+     * neither visible nor loaded - the filter excludes it and only matches were paged in - so, as for the log revset,
+     * only jj knows the nearest in-filter ancestor ([LogService.getElidedAncestors] against the compiled filter
+     * revset). The parents worth asking about are the unloaded ones the filtered graph can reach: those of visible
+     * rows, and of loaded hidden rows on a path from a visible row ([unloadedParentsReachableFrom]).
+     *
+     * Costs one walk over the loaded rows and one jj query per new unloaded parent per filter generation (the state is
+     * replaced when the compiled revset changes), in ceil(n / 64) calls. Empty without a filter or before its first
+     * result. Must run under [mergeLock].
+     */
+    private fun resolveFilterBridges(
+        entries: List<LogEntry>,
+        matches: Set<ChangeKey>?
+    ): Map<ChangeKey, List<ChangeKey>> {
+        val filter = filterState
+        if (filter == null || matches == null) {
+            filterBridgeStateByRepo.clear()
+            return emptyMap()
+        }
+        val settings = JujutsuSettings.getInstance(project)
+        val reachable = unloadedParentsReachableFrom(entries, matches)
+        for ((repo, parents) in reachable.groupBy({
+            it.repo
+        }, { it.revision }).mapValues { (_, v) -> v.filterIsInstance<ChangeId>() }) {
+            val scope = compileLogFilterRevset(settings.resolvedLogRevset(repo), filter) ?: continue
+            val state = filterBridgeStateByRepo[repo]?.takeIf { it.scope == scope }
+                ?: BridgeState(scope).also { filterBridgeStateByRepo[repo] = it }
+            bridgeCandidates(repo, state, parents.filter { it !in state.classified }.distinct())
+        }
+        return bridgesAsKeys(filterBridgeStateByRepo)
     }
 
     // Per-repo expansion entries accumulated by navigation; keyed by repo identity.
@@ -256,6 +309,7 @@ class UnifiedJujutsuLogDataLoader(
         var allEntries: List<LogEntry> = emptyList()
         var graphNodes: Map<ChangeKey, GraphNode> = emptyMap()
         var bridges: Map<ChangeKey, List<ChangeKey>> = emptyMap()
+        var filterBridges: Map<ChangeKey, List<ChangeKey>> = emptyMap()
         var readyAtNanos = System.nanoTime()
 
         executeInBackground(
@@ -343,7 +397,9 @@ class UnifiedJujutsuLogDataLoader(
                     // for a later loadMore()'s appendGraph() to build on.
                     val loadedKeys = allEntries.mapTo(HashSet()) { it.key }
                     bridgeStateByRepo.clear()
+                    filterBridgeStateByRepo.clear()
                     bridges = resolveBridges(allEntries) { it in loadedKeys }
+                    filterBridges = resolveFilterBridges(allEntries, currentFilterMatches())
                     graphNodes = graphBuilder.buildGraph(allEntries, bridges)
                     snapshot = MergedSnapshot(
                         allEntries,
@@ -352,7 +408,8 @@ class UnifiedJujutsuLogDataLoader(
                         correctionsByRepo,
                         graphNodes = graphNodes,
                         filterMatches = currentFilterMatches(),
-                        bridges = bridges
+                        bridges = bridges,
+                        filterBridges = filterBridges
                     )
                 }
                 readyAtNanos = System.nanoTime()
@@ -368,7 +425,8 @@ class UnifiedJujutsuLogDataLoader(
                         defaultLimit,
                         pagedWindowByRepo.isNotEmpty(),
                         currentFilterMatches(),
-                        bridges
+                        bridges,
+                        filterBridges
                     ),
                     readyAtNanos
                 )
@@ -716,10 +774,12 @@ class UnifiedJujutsuLogDataLoader(
         val matches = currentFilterMatches()
         val mergedKeys = merged.mapTo(HashSet()) { it.key }
         val bridges = resolveBridges(merged) { it in mergedKeys }
+        val filterBridges = resolveFilterBridges(merged, matches)
         if (previous != null &&
             previous.entries == merged &&
             previous.filterMatches == matches &&
-            previous.bridges == bridges
+            previous.bridges == bridges &&
+            previous.filterBridges == filterBridges
         ) {
             snapshot = MergedSnapshot(
                 previous.entries,
@@ -728,7 +788,8 @@ class UnifiedJujutsuLogDataLoader(
                 correctionsByRepo,
                 graphNodes = previous.graphNodes,
                 filterMatches = matches,
-                bridges = bridges
+                bridges = bridges,
+                filterBridges = filterBridges
             )
             return null
         }
@@ -759,9 +820,10 @@ class UnifiedJujutsuLogDataLoader(
             correctionsByRepo,
             graphNodes = graphNodes,
             filterMatches = matches,
-            bridges = bridges
+            bridges = bridges,
+            filterBridges = filterBridges
         )
-        return Data(merged, graphNodes, lastLimit, pagedWindowByRepo.isNotEmpty(), matches, bridges)
+        return Data(merged, graphNodes, lastLimit, pagedWindowByRepo.isNotEmpty(), matches, bridges, filterBridges)
     }
 
     /**
@@ -902,7 +964,10 @@ class UnifiedJujutsuLogDataLoader(
     override fun forceRefresh() {
         log.info("Force-refreshing unified log (explicit Refresh)")
         // jj-idea-5syz: trunk/immutable heads may have moved, which changes what the revset excludes.
-        mergeLock.withLock { bridgeStateByRepo.clear() }
+        mergeLock.withLock {
+            bridgeStateByRepo.clear()
+            filterBridgeStateByRepo.clear()
+        }
         val settings = JujutsuSettings.getInstance(project)
         val repos = repositories()
         if (repos.isEmpty()) {
@@ -1317,8 +1382,36 @@ internal class MergedSnapshot(
     /** The filter matches published with [entries] (jj-idea-ehwm.3); part of "did anything change". */
     val filterMatches: Set<ChangeKey>? = null,
     /** The revset-elision bridges [graphNodes] was laid out with (jj-idea-5syz); part of "did the layout input change". */
-    val bridges: Map<ChangeKey, List<ChangeKey>> = emptyMap()
+    val bridges: Map<ChangeKey, List<ChangeKey>> = emptyMap(),
+    /** The filter-scoped bridges published with [entries] (jj-idea-6qmm); part of "did anything change". */
+    val filterBridges: Map<ChangeKey, List<ChangeKey>> = emptyMap()
 )
+
+/**
+ * jj-idea-6qmm: the unloaded parents a filtered graph over [entries] can reach - those of every [visible] row and of
+ * every loaded hidden row on a path down from one (the walk [in.kkkev.jjidea.ui.log.graph.ElidedAncestors] makes).
+ * O(rows + parent edges): each loaded row is expanded once.
+ */
+internal fun unloadedParentsReachableFrom(entries: List<LogEntry>, visible: Set<ChangeKey>): Set<ChangeKey> {
+    val byKey = HashMap<ChangeKey, LogEntry>(entries.size * 2)
+    entries.forEach { byKey[it.key] = it }
+    val seen = HashSet<ChangeKey>()
+    val stack = ArrayDeque<ChangeKey>()
+    visible.forEach { if (it in byKey && seen.add(it)) stack.addLast(it) }
+    val unloaded = LinkedHashSet<ChangeKey>()
+    while (stack.isNotEmpty()) {
+        val node = byKey.getValue(stack.removeLast())
+        for (parent in node.parentKeys) {
+            if (parent in visible) continue
+            if (parent in byKey) {
+                if (seen.add(parent)) stack.addLast(parent)
+            } else {
+                unloaded += parent
+            }
+        }
+    }
+    return unloaded
+}
 
 /** Why [old] and [new] lay out differently, for the relayout debug log: sizes and the first differing row. */
 internal fun topologyDifference(old: List<LogEntry>?, new: List<LogEntry>): String {
