@@ -8,6 +8,7 @@ import `in`.kkkev.jjidea.contract.StubCommandExecutor
 import `in`.kkkev.jjidea.jj.CommandExecutor
 import `in`.kkkev.jjidea.jj.FileChange
 import `in`.kkkev.jjidea.jj.JujutsuRepository
+import `in`.kkkev.jjidea.jj.OperationId
 import `in`.kkkev.jjidea.jj.Revset
 import `in`.kkkev.jjidea.jj.WorkingCopy
 import `in`.kkkev.jjidea.jj.cli.CliLogService
@@ -380,7 +381,8 @@ class LogServiceIntegrationTest {
                     template: String?,
                     filePaths: List<FilePath>,
                     limit: Int?,
-                    quiet: Boolean
+                    quiet: Boolean,
+                    atOperation: OperationId?
                 ): CommandExecutor.CommandResult {
                     logCallCount++
                     return if (template != null && failOn(template)) {

@@ -283,6 +283,8 @@ interface CommandExecutor {
      * @param filePaths Optional file paths to filter log (e.g., "src/main.kt")
      * @param quiet If true, suppress the WARN-level log on failure (e.g. resolving a revision that
      * may legitimately not exist, such as a free-form revision typed by the user)
+     * @param atOperation If set, read the repo as it was at this operation (`--at-operation`), so several queries that
+     * build one picture all see the same state. Implies no working-copy snapshot.
      * @return Command result with log output
      */
     fun log(
@@ -290,7 +292,8 @@ interface CommandExecutor {
         template: String? = null,
         filePaths: List<FilePath> = emptyList(),
         limit: Int? = null,
-        quiet: Boolean = false
+        quiet: Boolean = false,
+        atOperation: OperationId? = null
     ): CommandResult
 
     /**

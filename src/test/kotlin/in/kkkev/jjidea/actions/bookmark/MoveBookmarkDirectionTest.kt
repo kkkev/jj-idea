@@ -11,6 +11,7 @@ import `in`.kkkev.jjidea.jj.JujutsuRepository
 import `in`.kkkev.jjidea.jj.LogCache
 import `in`.kkkev.jjidea.jj.LogEntry
 import `in`.kkkev.jjidea.jj.LogService
+import `in`.kkkev.jjidea.jj.OperationId
 import `in`.kkkev.jjidea.jj.Revset
 import `in`.kkkev.jjidea.jj.commandResult
 import io.kotest.assertions.throwables.shouldThrow
@@ -41,7 +42,8 @@ class MoveBookmarkDirectionTest {
                 template: String?,
                 filePaths: List<FilePath>,
                 limit: Int?,
-                quiet: Boolean
+                quiet: Boolean,
+                atOperation: OperationId?
             ): CommandExecutor.CommandResult {
                 lastRevset = revset
                 return commandResult(0, stdout, "")
@@ -158,7 +160,8 @@ class MoveBookmarkDirectionTest {
                 template: String?,
                 filePaths: List<FilePath>,
                 limit: Int?,
-                quiet: Boolean
+                quiet: Boolean,
+                atOperation: OperationId?
             ): CommandExecutor.CommandResult {
                 logCalls++
                 return commandResult(0, "", "")
@@ -200,7 +203,8 @@ class MoveBookmarkDirectionTest {
                 template: String?,
                 filePaths: List<FilePath>,
                 limit: Int?,
-                quiet: Boolean
+                quiet: Boolean,
+                atOperation: OperationId?
             ): CommandExecutor.CommandResult = commandResult(1, "", "Error: Could not read working copy's operation.")
         }
 
@@ -232,7 +236,8 @@ class MoveBookmarkDirectionTest {
                 template: String?,
                 filePaths: List<FilePath>,
                 limit: Int?,
-                quiet: Boolean
+                quiet: Boolean,
+                atOperation: OperationId?
             ): CommandExecutor.CommandResult = commandResult(1, "", "Error: Could not read working copy's operation.")
         }
 

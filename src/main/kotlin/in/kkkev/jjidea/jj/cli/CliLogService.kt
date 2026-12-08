@@ -149,11 +149,15 @@ class CliLogService(private val repo: JujutsuRepository) : LogService {
         val resolved = resolveScope(scope) ?: return Result.success(emptyMap())
         if (resolved == "all()" || resolved == "::") return Result.success(emptyMap())
         val distinct = ids.distinct()
+        // One view for every query below (jj-idea-dpdd): a fetch or snapshot landing between the classify call and a
+        // bridge call must not give edges from two different repo states. Unpinned if the op log can't be read.
+        val operation = currentOperation()
         // Step 1: which parents does the scope actually exclude (vs. just not paged in yet)?
         val excluded = LinkedHashSet<ChangeId>()
         for (chunk in distinct.chunked(CLASSIFY_CHUNK)) {
             val revset = Expression("(${chunk.joinToString(" | ") { "present($it)" }}) ~ ($resolved)")
-            excluded += getChangeIds(revset, quiet = true).getOrElse { return Result.failure(it) }
+            excluded += getLog(logTemplates.changeIdOnlyTemplate, revset, quiet = true, atOperation = operation)
+                .getOrElse { return Result.failure(it) }
         }
         if (excluded.isEmpty()) return Result.success(emptyMap())
         // Step 2: each excluded id's nearest in-scope ancestors, BRIDGE_CHUNK per jj call so a wide page can't make one
@@ -171,7 +175,7 @@ class CliLogService(private val repo: JujutsuRepository) : LogService {
                 logTemplates.changeId.take(it) to
                     marker.take(it)
             }
-            val rows = getLog(template, Expression(heads.joinToString(" | ")), quiet = true)
+            val rows = getLog(template, Expression(heads.joinToString(" | ")), quiet = true, atOperation = operation)
                 .getOrElse { return Result.failure(it) }
             val byIndex = HashMap<Int, MutableList<ChangeId>>()
             for ((target, indices) in rows) {
@@ -184,6 +188,11 @@ class CliLogService(private val repo: JujutsuRepository) : LogService {
         }
         return Result.success(result)
     }
+
+    /** The repo's current operation id, or null when the op log can't be read (callers then read unpinned). */
+    private fun currentOperation(): OperationId? =
+        (executor.opLog(1, "id") as? CommandExecutor.CommandResult.Success)
+            ?.stdout?.trim()?.takeIf { it.isNotEmpty() }?.let(::OperationId)
 
     /** [scope] as revset text; [Revset.Default] is jj's `revsets.log` config, or null when that can't be read. */
     private fun resolveScope(scope: Revset): String? = when (scope) {
@@ -316,7 +325,8 @@ class CliLogService(private val repo: JujutsuRepository) : LogService {
         filePaths: List<FilePath> = emptyList(),
         limit: Int? = null,
         quiet: Boolean = false,
-        fallbackTemplate: LogTemplate<T>? = null
+        fallbackTemplate: LogTemplate<T>? = null,
+        atOperation: OperationId? = null
     ): Result<List<T>> {
         log.debug("Getting log for revset: $revset, files: $filePaths, limit: $limit")
         val context = "${File(repo.directory.path).name}:${limit ?: "∞"}"
@@ -325,12 +335,12 @@ class CliLogService(private val repo: JujutsuRepository) : LogService {
                 toResult("Failed to parse") { parse(parseTemplate, stdout) }
                     .also { r -> r.onSuccess { report.count("entries", it.size.toLong()) } }
 
-            val result = executor.log(revset, template.spec, filePaths, limit, quiet)
+            val result = executor.log(revset, template.spec, filePaths, limit, quiet, atOperation)
             if (result is CommandExecutor.CommandResult.Success) {
                 parseSuccess(result.stdout, template)
             } else if (fallbackTemplate != null && TEMPLATE_EVALUATION_FAILURE in result.stderr) {
                 markPushedAncestorUnsupported()
-                val retry = executor.log(revset, fallbackTemplate.spec, filePaths, limit, quiet)
+                val retry = executor.log(revset, fallbackTemplate.spec, filePaths, limit, quiet, atOperation)
                 if (retry is CommandExecutor.CommandResult.Success) {
                     parseSuccess(retry.stdout, fallbackTemplate)
                 } else {

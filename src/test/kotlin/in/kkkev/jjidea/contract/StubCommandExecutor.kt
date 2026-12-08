@@ -21,7 +21,8 @@ class StubCommandExecutor(private val stub: JjStub) : CommandExecutor {
         template: String?,
         filePaths: List<FilePath>,
         limit: Int?,
-        quiet: Boolean
+        quiet: Boolean,
+        atOperation: OperationId?
     ) = toResult(
         stub.run(
             *buildList {

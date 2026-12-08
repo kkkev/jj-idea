@@ -968,9 +968,14 @@ class CliExecutor(
         template: String?,
         filePaths: List<FilePath>,
         limit: Int?,
-        quiet: Boolean
+        quiet: Boolean,
+        atOperation: OperationId?
     ): CommandExecutor.CommandResult {
         val args = mutableListOf<String>("log")
+        if (atOperation != null) {
+            args.add("--at-operation")
+            args.add(atOperation.toString())
+        }
         if (revset !is Revset.Default) {
             args.add("-r")
             args.add(revset.toString())
