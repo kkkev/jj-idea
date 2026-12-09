@@ -4,6 +4,7 @@ import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.editor.colors.ColorKey
 import com.intellij.openapi.progress.util.ProgressIndicatorUtils
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.vcs.IssueNavigationConfiguration
 import com.intellij.openapi.vcs.VcsException
 import com.intellij.openapi.vcs.VcsKey
 import com.intellij.openapi.vcs.annotate.FileAnnotation
@@ -19,6 +20,7 @@ import `in`.kkkev.jjidea.JujutsuBundle
 import `in`.kkkev.jjidea.jj.*
 import `in`.kkkev.jjidea.ui.common.JujutsuColors
 import `in`.kkkev.jjidea.ui.components.DateTimeFormatter
+import `in`.kkkev.jjidea.ui.components.IssueLinkifier
 import `in`.kkkev.jjidea.ui.log.JujutsuCustomLogTabManager
 import `in`.kkkev.jjidea.util.runInBackground
 import `in`.kkkev.jjidea.vcs.changes.ChangeIdRevisionNumber
@@ -48,7 +50,8 @@ class JujutsuFileAnnotation(
 
     override fun getToolTip(lineNumber: Int): String? = null
 
-    override fun getHtmlToolTip(lineNumber: Int) = getAnnotationLine(lineNumber)?.getHtmlTooltip()
+    override fun getHtmlToolTip(lineNumber: Int) = getAnnotationLine(lineNumber)
+        ?.getHtmlTooltip(IssueLinkifier(IssueNavigationConfiguration.getInstance(project)))
 
     override fun getLineDate(lineNumber: Int) = getAnnotationLine(lineNumber)?.authorTimestamp?.toJavaDate()
 

@@ -1,6 +1,7 @@
 package `in`.kkkev.jjidea.jj
 
 import com.intellij.vcs.log.VcsUser
+import `in`.kkkev.jjidea.ui.components.Linkifier
 import `in`.kkkev.jjidea.ui.components.appendChangeTooltip
 import `in`.kkkev.jjidea.ui.components.htmlString
 import kotlinx.datetime.Instant
@@ -20,5 +21,6 @@ data class AnnotationLine(
     val lineContent: String,
     val lineNumber: Int
 ) : ChangeDetail {
-    fun getHtmlTooltip(): String = htmlString { appendChangeTooltip(this@AnnotationLine, fullDescription = true) }
+    fun getHtmlTooltip(linkifier: Linkifier = Linkifier.None): String =
+        htmlString(linkifier) { appendChangeTooltip(this@AnnotationLine, fullDescription = true) }
 }

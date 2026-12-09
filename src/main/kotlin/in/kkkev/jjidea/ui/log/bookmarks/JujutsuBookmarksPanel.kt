@@ -507,7 +507,12 @@ class JujutsuBookmarksPanel(
         if (!JujutsuSettings.getInstance(project).state.showLogHoverTooltip) return null
         val node = nodeFor(tree.getPathForLocation(x, y)) ?: return null
         val isMultiRepo = project.stateModel.references.value.size > 1
-        return bookmarkNodeTooltip(node, entryLookup, isMultiRepo) { repo ->
+        return bookmarkNodeTooltip(
+            node,
+            entryLookup,
+            isMultiRepo,
+            IssueLinkifier(IssueNavigationConfiguration.getInstance(project))
+        ) { repo ->
             project.stateModel.references.value[repo]?.hiddenTargets.orEmpty()
         }
     }

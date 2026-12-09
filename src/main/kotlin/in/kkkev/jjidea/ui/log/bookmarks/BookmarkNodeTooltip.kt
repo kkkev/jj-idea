@@ -13,6 +13,7 @@ import `in`.kkkev.jjidea.jj.resolveEntry
 import `in`.kkkev.jjidea.message
 import `in`.kkkev.jjidea.ui.common.JujutsuColors
 import `in`.kkkev.jjidea.ui.common.JujutsuIcons
+import `in`.kkkev.jjidea.ui.components.Linkifier
 import `in`.kkkev.jjidea.ui.components.TextCanvas
 import `in`.kkkev.jjidea.ui.components.append
 import `in`.kkkev.jjidea.ui.components.appendBookmarkChip
@@ -55,9 +56,10 @@ internal fun bookmarkNodeTooltip(
     node: BookmarkNode,
     entryLookup: (ChangeKey) -> LogEntry?,
     isMultiRepo: Boolean,
+    linkifier: Linkifier = Linkifier.None,
     hiddenTargets: (JujutsuRepository) -> Map<CommitId, LogEntry> = { emptyMap() }
 ): String? = when (node) {
-    is BookmarkNode.Local -> htmlString {
+    is BookmarkNode.Local -> htmlString(linkifier) {
         appendRepoLine(node.repo, isMultiRepo)
         appendGroupBracket(JujutsuBundle.message("bookmarks.panel.local"))
         append("\n")
@@ -66,7 +68,7 @@ internal fun bookmarkNodeTooltip(
         appendCommitInfo(node.item.resolveEntry(node.repo, entryLookup, hiddenTargets(node.repo)))
     }
 
-    is BookmarkNode.Remote -> htmlString {
+    is BookmarkNode.Remote -> htmlString(linkifier) {
         appendRepoLine(node.repo, isMultiRepo)
         appendGroupBracket(node.item.bookmark.remote)
         append("\n")
@@ -78,7 +80,7 @@ internal fun bookmarkNodeTooltip(
         appendCommitInfo(node.item.resolveEntry(node.repo, entryLookup, hiddenTargets(node.repo)))
     }
 
-    is BookmarkNode.Tag -> htmlString {
+    is BookmarkNode.Tag -> htmlString(linkifier) {
         appendRepoLine(node.repo, isMultiRepo)
         appendGroupBracket(JujutsuBundle.message("bookmarks.panel.tags"))
         append("\n")
@@ -86,7 +88,7 @@ internal fun bookmarkNodeTooltip(
         appendCommitInfo(node.item.resolveEntry(node.repo, entryLookup, hiddenTargets(node.repo)))
     }
 
-    is BookmarkNode.Category -> htmlString {
+    is BookmarkNode.Category -> htmlString(linkifier) {
         appendRepoLine(node.repo, isMultiRepo)
         if (node.isDanglingHeadsGroup) {
             append(unbookmarkedHeadsCountText(node.children.size))
@@ -108,7 +110,7 @@ internal fun bookmarkNodeTooltip(
         }
     }
 
-    is BookmarkNode.Prefix -> htmlString {
+    is BookmarkNode.Prefix -> htmlString(linkifier) {
         appendRepoLine(node.repo, isMultiRepo)
         appendGroupBracket(node.groupLabel, node.rollup)
         append("\n")
@@ -116,7 +118,7 @@ internal fun bookmarkNodeTooltip(
         appendLeafCount(node.refKind, node.rollup.leafCount)
     }
 
-    is BookmarkNode.WorkingCopy -> htmlString {
+    is BookmarkNode.WorkingCopy -> htmlString(linkifier) {
         appendRepoLine(node.repo, isMultiRepo)
         if (node.onWorkingCopyNames.isNotEmpty()) {
             appendBookmarkNameList(node.onWorkingCopyNames)
@@ -126,7 +128,7 @@ internal fun bookmarkNodeTooltip(
         appendCommitInfo(node.id?.let { entryLookup(ChangeKey(node.repo, it)) })
     }
 
-    is BookmarkNode.DanglingHead -> htmlString {
+    is BookmarkNode.DanglingHead -> htmlString(linkifier) {
         appendRepoLine(node.repo, isMultiRepo)
         appendGroupBracket(JujutsuBundle.message("bookmarks.panel.unbookmarked"))
         append("\n")
@@ -136,7 +138,7 @@ internal fun bookmarkNodeTooltip(
 
     // Only shown at all in a multi-repo project (buildBookmarkTree's only caller of RepoGroup),
     // so unlike appendRepoLine's other call sites this one isn't conditional on isMultiRepo.
-    is BookmarkNode.RepoGroup -> htmlString { append(node.repo) }
+    is BookmarkNode.RepoGroup -> htmlString(linkifier) { append(node.repo) }
 }
 
 private fun TextCanvas.appendRepoLine(repo: JujutsuRepository, isMultiRepo: Boolean) {

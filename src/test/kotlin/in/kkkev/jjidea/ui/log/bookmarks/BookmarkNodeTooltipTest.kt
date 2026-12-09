@@ -1,5 +1,7 @@
 package `in`.kkkev.jjidea.ui.log.bookmarks
 
+import com.intellij.openapi.vcs.IssueNavigationConfiguration
+import com.intellij.openapi.vcs.IssueNavigationLink
 import com.intellij.openapi.vfs.VirtualFile
 import `in`.kkkev.jjidea.jj.Bookmark
 import `in`.kkkev.jjidea.jj.BookmarkItem
@@ -11,6 +13,7 @@ import `in`.kkkev.jjidea.jj.JujutsuRepository
 import `in`.kkkev.jjidea.jj.LogEntry
 import `in`.kkkev.jjidea.jj.Tag
 import `in`.kkkev.jjidea.jj.TagItem
+import `in`.kkkev.jjidea.ui.components.IssueLinkifier
 import `in`.kkkev.jjidea.ui.components.UNBREAKABLE_PREFIX
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.string.shouldContain
@@ -497,5 +500,19 @@ class BookmarkNodeTooltipTest {
         val node = BookmarkNode.RepoGroup(otherRepo, emptyList())
 
         tooltip(node).shouldNotBeNull() shouldContain "other"
+    }
+
+    @Test
+    fun `commit description in the tooltip linkifies issue refs when given a linkifier`() {
+        val linked = entry.copy(underlyingDescription = "Fix JIRA-123")
+        val lookup: (ChangeKey) -> LogEntry? = { linked }
+        val node = local(bookmark("main"))
+        val config = IssueNavigationConfiguration().apply {
+            links = listOf(IssueNavigationLink("[A-Z]+-\\d+", "https://tracker/\$0"))
+        }
+
+        bookmarkNodeTooltip(node, lookup, false, IssueLinkifier(config))
+            .shouldNotBeNull() shouldContain "<a href='https://tracker/JIRA-123'>"
+        bookmarkNodeTooltip(node, lookup, false).shouldNotBeNull() shouldNotContain "https://tracker/"
     }
 }

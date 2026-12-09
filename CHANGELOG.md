@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Issue links in Annotate and Bookmarks-panel tooltips**: issue references (e.g. `JIRA-123`) and URLs in a commit description are now clickable links in the Annotate gutter tooltip and the Bookmarks panel's hover tooltip, as they already were in the log. ([#162](https://github.com/kkkev/jj-idea/issues/162))
 - **Elided edges missing on rows loaded later, or when the revset is in Scope**: a trunk with many branch points kept a faded stub on every branch point past the first few hundred as the log paged in, and a revset typed into the tab's Scope (with the Log revset left at `all()`) only joined commits that happened to be loaded. Every parent the log revset or the Scope excludes now gets its wavy edge to the nearest visible ancestor, on every page. The edge lookups also all read the repository at one point in time, so a fetch landing mid-way can't mix two states. ([#131](https://github.com/kkkev/jj-idea/issues/131))
 
 ### Added

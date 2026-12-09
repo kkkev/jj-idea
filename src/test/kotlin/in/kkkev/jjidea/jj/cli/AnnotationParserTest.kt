@@ -1,5 +1,8 @@
 package `in`.kkkev.jjidea.jj.cli
 
+import com.intellij.openapi.vcs.IssueNavigationConfiguration
+import com.intellij.openapi.vcs.IssueNavigationLink
+import `in`.kkkev.jjidea.ui.components.IssueLinkifier
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
@@ -206,6 +209,18 @@ class AnnotationParserTest {
         tooltip shouldContain "Short summary"
         tooltip shouldContain "Detailed body line"
         tooltip shouldContain "Refs:"
+    }
+
+    @Test
+    fun `annotation line tooltip linkifies issue refs in the full description when given a linkifier`() {
+        val output = record(description = "Summary\\n\\nBody fixes JIRA-123")
+        val line = AnnotationParser.parse(output)[0]
+        val config = IssueNavigationConfiguration().apply {
+            links = listOf(IssueNavigationLink("[A-Z]+-\\d+", "https://tracker/\$0"))
+        }
+
+        line.getHtmlTooltip(IssueLinkifier(config)) shouldContain "<a href='https://tracker/JIRA-123'>"
+        line.getHtmlTooltip() shouldNotContain "https://tracker/"
     }
 
     @Test
