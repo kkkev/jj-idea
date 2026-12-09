@@ -1505,6 +1505,9 @@ class JujutsuConfigurable(
 
                             JjExecutableFinder.InvalidReason.EXECUTION_FAILED ->
                                 JujutsuBundle.message("settings.jj.path.test.failed")
+
+                            JjExecutableFinder.InvalidReason.TIMED_OUT ->
+                                JujutsuBundle.message("settings.jj.path.test.timedout")
                         }
                         showValidationResult(false, message)
                     }

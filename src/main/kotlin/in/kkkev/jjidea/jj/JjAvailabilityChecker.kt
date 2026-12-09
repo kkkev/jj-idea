@@ -52,14 +52,14 @@ class JjAvailabilityChecker(private val project: Project) : Disposable {
             }
 
             // Otherwise, search all known locations
-            val best = finder.findBestExecutable(configuredPath)
+            // One pass: each candidate is probed at most once (a repeat probe re-triggers ssh auth, #159)
+            val (best, anyJj) = finder.search(configuredPath)
             if (best != null) {
                 log.info("Found suitable jj: ${best.path} (version ${best.version})")
                 return JjAvailabilityStatus.Available(best.path, best.version, best.installMethod)
             }
 
             // Check if any jj exists but doesn't meet version
-            val anyJj = finder.findAnyExecutable(configuredPath)
             if (anyJj != null) {
                 log.info("Found jj but version too old: ${anyJj.version} < ${JjVersion.MINIMUM}")
                 return JjAvailabilityStatus.VersionTooOld(

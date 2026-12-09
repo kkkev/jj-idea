@@ -1,5 +1,6 @@
 package `in`.kkkev.jjidea.ui.services
 
+import com.intellij.openapi.Disposable
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.startup.ProjectActivity
@@ -7,7 +8,10 @@ import `in`.kkkev.jjidea.actions.git.AutoFetchService
 import `in`.kkkev.jjidea.jj.*
 import `in`.kkkev.jjidea.settings.JujutsuSettings
 import `in`.kkkev.jjidea.setup.JjUserConfigChecker
+import `in`.kkkev.jjidea.util.NotifiableState
 import `in`.kkkev.jjidea.util.runInBackground
+import `in`.kkkev.jjidea.vcs.isJujutsu
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Bootstraps the Jujutsu state model and UI enablement on project open.
@@ -17,8 +21,9 @@ import `in`.kkkev.jjidea.util.runInBackground
  * and fires the initial root scan. JujutsuUiEnabler then connects to the root state to manage
  * tool window visibility, status-bar widget availability, and log tab suppression.
  *
- * Also initializes [JjAvailabilityChecker] to monitor jj availability and notify users
- * of issues (not found, wrong version, invalid path).
+ * Once a Jujutsu repository is detected (at open or later), initializes [JjAvailabilityChecker] to
+ * monitor jj availability and notify users of issues (not found, wrong version, invalid path).
+ * Non-Jujutsu projects never probe for jj (jj-idea-po2d, #159).
  */
 class JujutsuStartupActivity : ProjectActivity {
     private val log = Logger.getInstance(javaClass)
@@ -54,7 +59,16 @@ class JujutsuStartupActivity : ProjectActivity {
         val opPoll = OpHeadPollService.getInstance(project)
         project.stateModel.initialisedRepositories.connectAndFireSync(opPoll) { opPoll.reconcile(it.values) }
 
-        // Initialize availability checking
+        // Probe jj only once a Jujutsu root exists, so non-Jujutsu projects never run jj or see warnings.
+        onFirstRepositories(project.stateModel.initialisedRepositories, project) { subscribeAvailability(project) }
+
+        // Check user config per repo as repos become available
+        project.stateModel.initialisedRepositories.connect(project) { roots ->
+            roots.values.forEach { repo -> checkUserConfigForRepo(project, repo) }
+        }
+    }
+
+    private fun subscribeAvailability(project: Project) {
         project.jjAvailabilityStatus.connectAndFireSync(project) { status ->
             log.info("jj availability status changed: $status")
             when (status) {
@@ -64,13 +78,8 @@ class JujutsuStartupActivity : ProjectActivity {
                     FeatureUpgradeNudge.nudgeIfNeeded(project, status)
                 }
 
-                else -> JujutsuNotifications.notifyJjUnavailable(project, status)
+                else -> if (project.isJujutsu) JujutsuNotifications.notifyJjUnavailable(project, status)
             }
-        }
-
-        // Check user config per repo as repos become available
-        project.stateModel.initialisedRepositories.connect(project) { roots ->
-            roots.values.forEach { repo -> checkUserConfigForRepo(project, repo) }
         }
     }
 
@@ -83,5 +92,21 @@ class JujutsuStartupActivity : ProjectActivity {
         if (!config.isComplete) {
             JujutsuNotifications.notifyUserConfigNeeded(project, repo.displayName)
         }
+    }
+}
+
+/**
+ * Runs [action] once, the first time [repositories] holds a non-empty map — immediately if it already
+ * does, otherwise when roots are discovered later (jj init, VCS mapping added). Never runs for a project
+ * that never gets a Jujutsu root.
+ */
+internal fun <K, V> onFirstRepositories(
+    repositories: NotifiableState<Map<K, V>>,
+    parent: Disposable,
+    action: () -> Unit
+) {
+    val fired = AtomicBoolean(false)
+    repositories.connectAndFireSync(parent) { roots ->
+        if (roots.isNotEmpty() && fired.compareAndSet(false, true)) action()
     }
 }

@@ -1831,3 +1831,4 @@ Precondition: none for the menu and log toolbar; enable the Operations preview a
 #### Error Handling
 
 - [ ] Invalid JJ path, non-JJ repository, network errors and concurrent operations each show a helpful, user-friendly message rather than corrupting state or crashing
+- [ ] With an invalid jj path (Settings → Jujutsu, e.g. `/nonexistent`), opening a **Git-only project** (no `.jj`) shows no Jujutsu notification and runs no `jj` process; opening a project **with** a `.jj` root shows the "Invalid jj Path" warning, and `jj init` in the Git-only project afterwards then raises it. With the jj path set to a wrapper script `sleep 10; exec jj "$@"`, the project opens and the status resolves to available after ~10 s without the script being killed (jj-idea-po2d, #159)
