@@ -6,6 +6,7 @@ import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vcs.FilePath
 import com.intellij.openapi.vcs.VcsActions
+import com.intellij.openapi.vcs.VcsConfiguration
 import com.intellij.openapi.vcs.VcsException
 import com.intellij.openapi.vcs.annotate.ShowAllAffectedGenericAction
 import com.intellij.openapi.vcs.history.VcsAppendableHistorySessionPartner
@@ -16,13 +17,19 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.util.concurrency.annotations.RequiresBackgroundThread
 import `in`.kkkev.jjidea.actions.ManagedActions
 import `in`.kkkev.jjidea.jj.Expression
+import `in`.kkkev.jjidea.jj.JujutsuRepository
 import `in`.kkkev.jjidea.vcs.jujutsuRepositoryFor
 import javax.swing.JComponent
 
 /**
  * Provides file history for the Jujutsu VCS
  */
-class JujutsuHistoryProvider(private val project: Project) : VcsHistoryProvider {
+class JujutsuHistoryProvider internal constructor(
+    private val project: Project,
+    private val repoForPath: (FilePath) -> JujutsuRepository
+) : VcsHistoryProvider {
+    constructor(project: Project) : this(project, { project.jujutsuRepositoryFor(it) })
+
     private val log = Logger.getInstance(javaClass)
 
     @RequiresBackgroundThread
@@ -30,13 +37,17 @@ class JujutsuHistoryProvider(private val project: Project) : VcsHistoryProvider 
         log.info("Creating history session for file: ${filePath.path}")
 
         try {
-            val repo = project.jujutsuRepositoryFor(filePath)
+            val repo = repoForPath(filePath)
+            val limit = historyLimitFor(project)
 
-            log.debug("Fetching history for file: $filePath")
+            log.debug("Fetching history for file: $filePath (limit=$limit)")
 
-            // Use logService to get log entries for this file
+            // Use ::all() so backends with lazy or external ancestry return
+            // full file history; when all ancestors are visible it equals all().
             val logService = repo.logService
-            val results = logService.getLogAndFileStatuses(Expression.ALL, filePath).getOrThrow()
+            val results = logService
+                .getLogAndFileStatuses(Expression.ALL_ANCESTORS, filePath, limit)
+                .getOrThrow()
 
             log.info("Found ${results.size} revisions for file: ${filePath.path}")
 
@@ -100,3 +111,8 @@ class JujutsuHistoryProvider(private val project: Project) : VcsHistoryProvider 
 
     override fun canShowHistoryFor(virtualFile: VirtualFile) = true
 }
+
+internal fun historyLimitFor(project: Project): Int? =
+    project.getService(VcsConfiguration::class.java)
+        ?.takeIf { it.LIMIT_HISTORY && it.MAXIMUM_HISTORY_ROWS > 0 }
+        ?.MAXIMUM_HISTORY_ROWS

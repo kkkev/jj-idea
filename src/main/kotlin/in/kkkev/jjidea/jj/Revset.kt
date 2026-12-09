@@ -168,6 +168,14 @@ value class Expression(val value: String) : Revset {
 
     companion object {
         val ALL = Expression("all()")
+
+        /**
+         * All visible commits and their ancestors. Equivalent to [ALL] when
+         * every ancestor of a visible commit is also visible, while still
+         * traversing full file history on backends with lazy or external
+         * ancestry.
+         */
+        val ALL_ANCESTORS = Expression("::all()")
     }
 }
 

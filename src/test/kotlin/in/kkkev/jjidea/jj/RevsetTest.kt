@@ -47,6 +47,12 @@ class RevsetTest {
     }
 
     @Test
+    fun `Expression ALL_ANCESTORS constant has correct value`() {
+        Expression.ALL_ANCESTORS.value shouldBe "::all()"
+        Expression.ALL_ANCESTORS.toString() shouldBe "::all()"
+    }
+
+    @Test
     fun `RevisionExpression toString returns value`() {
         val revision = WorkingCopy
         revision.toString() shouldBe "@"

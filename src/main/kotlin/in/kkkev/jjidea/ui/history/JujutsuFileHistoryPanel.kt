@@ -4,7 +4,6 @@ import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vcs.FilePath
 import `in`.kkkev.jjidea.jj.JujutsuRepository
-import `in`.kkkev.jjidea.jj.LogEntry
 import `in`.kkkev.jjidea.ui.common.CommitTablePanel
 
 /**
@@ -19,7 +18,7 @@ import `in`.kkkev.jjidea.ui.common.CommitTablePanel
  * Simplified toolbar: refresh, search (no paths/root filters since this is single-file).
  */
 class JujutsuFileHistoryPanel(project: Project, private val filePath: FilePath, private val repo: JujutsuRepository) :
-    CommitTablePanel<List<LogEntry>>(
+    CommitTablePanel<JujutsuFileHistoryDataLoader.Data>(
         project,
         "JujutsuFileHistoryToolbar",
         { JujutsuFileHistoryDataLoader(repo, filePath, it) }
@@ -30,8 +29,14 @@ class JujutsuFileHistoryPanel(project: Project, private val filePath: FilePath, 
         log.info("JujutsuFileHistoryPanel initialized for file: ${filePath.name}")
     }
 
-    override fun onDataLoaded(newData: List<LogEntry>) {
-        logTable.setEntries(newData)
+    override fun onDataLoaded(newData: JujutsuFileHistoryDataLoader.Data) {
+        logTable.setEntries(newData.entries)
+        val limit = newData.limit
+        if (limit != null) {
+            updateStatusBar(newData.entries.size, limit, paged = false)
+        } else {
+            clearStatusMessage()
+        }
     }
 
     override fun updateTableStuff() {
