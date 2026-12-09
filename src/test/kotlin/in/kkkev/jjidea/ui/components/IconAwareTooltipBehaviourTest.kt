@@ -125,6 +125,18 @@ class IconAwareTooltipBehaviourTest {
     }
 
     @Test
+    fun `autohide policy spares events originating inside the tip even if outside the balloon geometry`() {
+        val tip = JPanel()
+        val child = JPanel().also { tip.add(it) }
+        val inTip = MouseEvent(child, MouseEvent.MOUSE_DRAGGED, 0, 0, 0, 0, 0, false)
+        val inOwner = MouseEvent(JPanel(), MouseEvent.MOUSE_MOVED, 0, 0, 0, 0, 0, false)
+
+        tooltipShouldAutohide(TooltipEvent(inTip, false, null, null), tip) shouldBe false
+        tooltipShouldAutohide(TooltipEvent(inOwner, false, null, null), tip) shouldBe true
+        tooltipShouldAutohide(TooltipEvent(inTip, false, null, null), null) shouldBe true
+    }
+
+    @Test
     fun `moving within the same cell requests no hide`() {
         val owner = JPanel()
         val host = FakeHost()

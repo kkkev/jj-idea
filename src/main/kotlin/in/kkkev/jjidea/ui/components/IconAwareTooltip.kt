@@ -10,6 +10,7 @@ import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.panels.Wrapper
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
+import java.awt.Component
 import java.awt.Dimension
 import java.awt.Point
 import java.awt.Window
@@ -132,7 +133,18 @@ internal fun standardTooltipShowDelayMs(): Int = Registry.intValue("ide.tooltip.
  * hyperlinks/selectable text inside it are reachable instead of the tooltip dismissing itself the
  * moment the pointer heads that way.
  */
-internal fun tooltipShouldAutohide(event: TooltipEvent): Boolean = !event.isIsEventInsideBalloon
+internal fun tooltipShouldAutohide(event: TooltipEvent, tipComponent: Component? = null): Boolean =
+    !event.isIsEventInsideBalloon && !isFromTip(event, tipComponent)
+
+/**
+ * Whether [event] originated in [tip]. AWT delivers a drag to the component the press landed on, so a
+ * text-selection drag that began in the tooltip is attributed to it even when the pointer is at a
+ * rounded corner the platform's geometric "inside the balloon" test judges to be outside (jj-idea-aodm).
+ */
+private fun isFromTip(event: TooltipEvent, tip: Component?): Boolean {
+    val source = event.inputEvent?.component ?: return false
+    return tip != null && SwingUtilities.isDescendingFrom(source, tip)
+}
 
 /**
  * Test seam: exposes [installIconAwareTooltip]'s "suppressed until the next mouse move" state
@@ -206,7 +218,7 @@ internal fun installIconAwareTooltip(
 
         override fun canBeDismissedOnTimeout() = false
 
-        override fun canAutohideOn(event: TooltipEvent) = tooltipShouldAutohide(event)
+        override fun canAutohideOn(event: TooltipEvent) = tooltipShouldAutohide(event, tipComponent)
     }
     tooltip.setHint(true)
 

@@ -3,6 +3,7 @@ package `in`.kkkev.jjidea.jj.cli
 import com.intellij.openapi.vcs.IssueNavigationConfiguration
 import com.intellij.openapi.vcs.IssueNavigationLink
 import `in`.kkkev.jjidea.ui.components.IssueLinkifier
+import `in`.kkkev.jjidea.ui.components.TOOLTIP_DESCRIPTION_MAX_CHARS
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldHaveSize
@@ -209,6 +210,29 @@ class AnnotationParserTest {
         tooltip shouldContain "Short summary"
         tooltip shouldContain "Detailed body line"
         tooltip shouldContain "Refs:"
+        tooltip shouldNotContain "\u2026"
+    }
+
+    @Test
+    fun `annotation line tooltip cuts a very long description with an ellipsis`() {
+        val longBody = (1..40).joinToString("\\n") { "body line $it" }
+        val output = record(description = "Summary\\n\\n$longBody")
+
+        val tooltip = AnnotationParser.parse(output)[0].getHtmlTooltip()
+
+        tooltip shouldContain "body line 5"
+        tooltip shouldNotContain "body line 30"
+        tooltip shouldContain "\u2026"
+    }
+
+    @Test
+    fun `annotation line tooltip cuts a single very long line by characters`() {
+        val output = record(description = "x".repeat(5000))
+
+        val tooltip = AnnotationParser.parse(output)[0].getHtmlTooltip()
+
+        tooltip shouldNotContain "x".repeat(TOOLTIP_DESCRIPTION_MAX_CHARS + 1)
+        tooltip shouldContain "\u2026"
     }
 
     @Test

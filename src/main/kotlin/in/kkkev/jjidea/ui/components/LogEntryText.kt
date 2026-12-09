@@ -194,9 +194,28 @@ fun TextCanvas.append(
     }
 }
 
+/** Longest description (lines, chars) the Annotate tooltip shows before cutting it with an ellipsis (jj-idea-u3jv). */
+internal const val TOOLTIP_DESCRIPTION_MAX_LINES = 15
+internal const val TOOLTIP_DESCRIPTION_MAX_CHARS = 1000
+
+/** [description] cut to [TOOLTIP_DESCRIPTION_MAX_LINES] lines / [TOOLTIP_DESCRIPTION_MAX_CHARS] chars, with `…` if cut. */
+internal fun capTooltipDescription(description: String): String {
+    var end = description.length
+    var lines = 0
+    for ((i, c) in description.withIndex()) {
+        if (c == '\n' && ++lines == TOOLTIP_DESCRIPTION_MAX_LINES) {
+            end = i
+            break
+        }
+    }
+    end = minOf(end, TOOLTIP_DESCRIPTION_MAX_CHARS)
+    return if (end >= description.length) description else description.substring(0, end).trimEnd() + "\u2026"
+}
+
 /**
- * Change-id/commit-id/author/date block plus the description: only its first line by default, or all of it
- * when [fullDescription] (the Annotate gutter, which has no details pane beside it - GitHub #161).
+ * Change-id/commit-id/author/date block plus the description: only its first line by default, or the
+ * description up to [TOOLTIP_DESCRIPTION_MAX_LINES] lines when [fullDescription] (the Annotate gutter, which
+ * has no details pane beside it - GitHub #161; capped so it can't cover the screen - jj-idea-u3jv).
  */
 fun TextCanvas.appendChangeTooltip(detail: ChangeDetail, fullDescription: Boolean = false) {
     append(detail.id)
@@ -209,7 +228,11 @@ fun TextCanvas.appendChangeTooltip(detail: ChangeDetail, fullDescription: Boolea
         append(DateTimeFormatter.formatAbsolute(ts))
     }
     control("<pre style='white-space: pre-wrap;'>") {
-        if (fullDescription) append(detail.description) else appendSummary(detail.description)
+        when {
+            !fullDescription -> appendSummary(detail.description)
+            detail.description.empty -> append(detail.description)
+            else -> append(Description(capTooltipDescription(detail.description.actual)))
+        }
     }
 }
 
