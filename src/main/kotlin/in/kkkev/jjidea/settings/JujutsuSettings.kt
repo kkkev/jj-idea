@@ -164,11 +164,12 @@ class JujutsuSettings private constructor(
 
     /**
      * Returns the ignored-file-scanning-disabled flag for a specific repository.
-     * A per-repo override always wins; otherwise falls back to the application-level default
-     * ([JujutsuApplicationSettings]), which itself defaults to `false`.
+     * Precedence: explicit per-repo override, then [JujutsuSettingsDefaultsProvider]
+     * per-repo default, then application-level default ([JujutsuApplicationSettings]).
      */
-    fun disableIgnoredFileScanning(repo: JujutsuRepository) =
+    fun disableIgnoredFileScanning(repo: JujutsuRepository): Boolean =
         state.repositoryOverrides[repo.directory.path]?.disableIgnoredFileScanning
+            ?: project?.let { JujutsuSettingsDefaultsProvider.defaultDisableIgnoredFileScanning(it, repo) }
             ?: JujutsuApplicationSettings.getInstance().state.disableIgnoredFileScanning
 
     /**
