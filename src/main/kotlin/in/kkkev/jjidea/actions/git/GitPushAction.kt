@@ -17,7 +17,8 @@ import `in`.kkkev.jjidea.vcs.isJujutsu
 
 /**
  * Push to a Git remote. Loads remotes/bookmarks off EDT, then opens a dialog to configure options.
- * Registered in plugin.xml and added to the VCS menu and log toolbar.
+ * Registered in plugin.xml and added to the VCS menu, log toolbar and log context menu. The id is a stable contract:
+ * users override and keymap it (GitHub #135).
  *
  * When multiple repositories exist, the dialog includes a repository selector pre-populated from
  * the file context (if any). The push targets only the repo selected in the dialog.
@@ -33,18 +34,26 @@ class GitPushAction : DumbAwareAction(
     override fun getActionUpdateThread() = ActionUpdateThread.BGT
 
     override fun update(e: AnActionEvent) {
-        e.presentation.isEnabledAndVisible = e.project.isJujutsu
+        val project = e.project
+        e.presentation.isVisible = project.isJujutsu
+        val unavailable = project?.takeIf { it.isJujutsu }?.let { remoteActionUnavailableReason(it, e) }
+        e.presentation.isEnabled = project.isJujutsu && unavailable == null
+        if (unavailable != null) e.presentation.description = unavailable
     }
 
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
-        val repos = project.initialisedJujutsuRepositories
-        if (repos.isEmpty()) return
-        val initialRepo = e.repoForFile ?: repos.first()
+        if (project.initialisedJujutsuRepositories.isEmpty()) return
 
         // Read here, on EDT, before hopping to a background thread — same reason e.repoForFile
-        // is read above rather than inside runInBackground.
+        // is read below rather than inside runInBackground.
         val logEntries = e.logEntries
+        // From a context menu on a log row the push is scoped to that row's repo, and a single selected change
+        // also limits the default push to that change's ancestry (revision).
+        val scope = remoteActionScope(project.initialisedJujutsuRepositories, logEntries, e.isFromContextMenu)
+        val repos = scope.repos
+        val revision = scope.revision
+        val initialRepo = e.repoForFile?.takeIf { it in repos } ?: repos.first()
         // A single-repo selection (from the log toolbar) offers "create bookmark(s) for
         // change(s)" for those specific commits (jj-idea-ikof); a cross-repo selection is
         // ambiguous and leaves this null, which hides just that one scope in the dialog below —
@@ -60,7 +69,7 @@ class GitPushAction : DumbAwareAction(
             val changeTargets = changeRepo?.let { changeTargetsFor(it, logEntries) }.orEmpty()
 
             runInBackground {
-                val allData = GitPushDialog.loadAllDialogData(repos)
+                val allData = GitPushDialog.loadAllDialogData(repos, revision)
                 if (allData.values.all { it.remotes.isEmpty() }) {
                     runLater { noRemoteNotification(project) }
                     return@runInBackground
@@ -83,7 +92,7 @@ class GitPushAction : DumbAwareAction(
 
                     val spec = dialog.result ?: return@runLater
 
-                    checkAndPush(spec, project)
+                    checkAndPush(spec, project, revision)
                 }
             }
         }

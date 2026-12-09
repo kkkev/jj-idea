@@ -159,7 +159,8 @@ class GitPushDialog internal constructor(
     }
 
     init {
-        title = JujutsuBundle.message("dialog.git.push.title")
+        title = JujutsuBundle.message("dialog.git.push.title") +
+            (initialRepo.takeIf { allData.size == 1 }?.let { repoLabel(project, it) }?.let { " - $it" } ?: "")
         setOKButtonText(JujutsuBundle.message("dialog.git.push.button"))
         init()
     }
@@ -395,8 +396,11 @@ class GitPushDialog internal constructor(
         /**
          * Load dialog data for multiple repositories. Call off EDT.
          * Results are returned in the same order as the input collection.
+         * @param revision Passed to [loadDialogData] for every repo; callers only supply it with a single repo.
          */
-        fun loadAllDialogData(repos: Collection<JujutsuRepository>): Map<JujutsuRepository, DialogData> =
-            repos.associateWith { loadDialogData(it) }
+        fun loadAllDialogData(
+            repos: Collection<JujutsuRepository>,
+            revision: Revision? = null
+        ): Map<JujutsuRepository, DialogData> = repos.associateWith { loadDialogData(it, revision) }
     }
 }

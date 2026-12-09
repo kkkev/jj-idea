@@ -17,8 +17,6 @@ import `in`.kkkev.jjidea.actions.addPopup
 import `in`.kkkev.jjidea.actions.bookmark.*
 import `in`.kkkev.jjidea.actions.change.*
 import `in`.kkkev.jjidea.actions.copyRefNameAction
-import `in`.kkkev.jjidea.actions.git.gitFetchAction
-import `in`.kkkev.jjidea.actions.git.gitPushAction
 import `in`.kkkev.jjidea.actions.git.openInRemoteGroup
 import `in`.kkkev.jjidea.actions.tag.deleteTagAction
 import `in`.kkkev.jjidea.actions.tag.pushTagAction
@@ -52,7 +50,7 @@ object JujutsuLogContextMenuActions {
      * Create the action group for the context menu.
      * Different actions are shown depending on whether the selected entry is the working copy.
      *
-     * New/Edit/Describe/Rebase/Move are the registered actions (the SAME instances the log toolbar uses), so
+     * New/Edit/Describe/Rebase/Move/Fetch/Push are the registered actions (the SAME instances the log toolbar uses), so
      * IntelliJ can resolve a keymap shortcut and show its hint next to the menu item (jj-idea-crt0). They read
      * their target from the event's data context: the log table's live selection for a row right-click, or a
      * context built with [in.kkkev.jjidea.actions.withLogEntry] for a menu opened from elsewhere
@@ -157,8 +155,10 @@ object JujutsuLogContextMenuActions {
         }
 
         addSeparator()
-        add(gitFetchAction(project, uniqueRepo))
-        add(gitPushAction(project, uniqueRepo, entries))
+        // Registered actions (GitHub #135), so a user's override/keymap of them applies here too. They scope
+        // themselves to this menu's selection - see remoteActionScope.
+        add(ManagedActions["Jujutsu.GitFetch"])
+        add(ManagedActions["Jujutsu.GitPush"])
         entry?.let { add(openInRemoteGroup(it.repo, it.commitId, it.immutable)) }
     }
 

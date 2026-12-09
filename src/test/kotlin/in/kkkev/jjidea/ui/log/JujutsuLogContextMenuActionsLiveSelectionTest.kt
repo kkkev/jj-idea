@@ -54,7 +54,10 @@ class JujutsuLogContextMenuActionsLiveSelectionTest {
             "Jujutsu.MoveChangeDown",
             "Jujutsu.CopyChangeId",
             "Jujutsu.CopyCommitId",
-            "Jujutsu.CopyDescription"
+            "Jujutsu.CopyDescription",
+            // GitHub #135: users override/keymap these, so the menu must show the registered instances
+            "Jujutsu.GitFetch",
+            "Jujutsu.GitPush"
         ).forEach { (ids.contains(it)) shouldBe true }
     }
 

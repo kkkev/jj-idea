@@ -74,7 +74,8 @@ class GitFetchDialog(project: Project, private val allData: Map<JujutsuRepositor
     private enum class FetchScope { SPECIFIC, ALL }
 
     init {
-        title = JujutsuBundle.message("dialog.git.fetch.title")
+        title = JujutsuBundle.message("dialog.git.fetch.title") +
+            (allData.keys.singleOrNull()?.let { repoLabel(project, it) }?.let { " - $it" } ?: "")
         setOKButtonText(JujutsuBundle.message("dialog.git.fetch.button"))
         init()
     }

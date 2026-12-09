@@ -1,27 +1,18 @@
 package `in`.kkkev.jjidea.actions.git
 
-import com.intellij.icons.AllIcons
 import com.intellij.notification.NotificationType
+import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
 import `in`.kkkev.jjidea.JujutsuBundle
-import `in`.kkkev.jjidea.actions.nullAndDumbAwareAction
-import `in`.kkkev.jjidea.jj.BookmarkName
-import `in`.kkkev.jjidea.jj.CommandExecutor
-import `in`.kkkev.jjidea.jj.FetchTimes
-import `in`.kkkev.jjidea.jj.JujutsuRepository
-import `in`.kkkev.jjidea.jj.LogEntry
-import `in`.kkkev.jjidea.jj.Revision
-import `in`.kkkev.jjidea.jj.WorkingCopy
-import `in`.kkkev.jjidea.jj.createCommand
-import `in`.kkkev.jjidea.jj.fetchedRemoteNames
-import `in`.kkkev.jjidea.jj.invalidate
-import `in`.kkkev.jjidea.jj.runRecoverable
-import `in`.kkkev.jjidea.settings.JujutsuSettings
+import `in`.kkkev.jjidea.actions.logEntries
+import `in`.kkkev.jjidea.actions.uniqueRepo
+import `in`.kkkev.jjidea.jj.*
 import `in`.kkkev.jjidea.ui.services.JujutsuNotifications
 import `in`.kkkev.jjidea.util.runInBackground
 import `in`.kkkev.jjidea.util.runLater
+import `in`.kkkev.jjidea.vcs.initialisedJujutsuRepositories
 
 private val log = Logger.getInstance("in.kkkev.jjidea.actions.git.gitRemoteActions")
 
@@ -39,7 +30,7 @@ internal fun performFetch(spec: GitFetchDialog.GitFetchSpec, project: Project) {
             spec.allRemotes -> JujutsuBundle.message("action.git.fetch.remote.all")
             spec.remote != null -> spec.remote.name
             else -> repo.gitRemotes.firstOrNull()?.name ?: repo.displayName
-        }
+        }.let { label -> repoLabel(project, repo)?.takeIf { it != label }?.let { "$label ($it)" } ?: label }
         repo.createCommand { gitFetch(spec.remote, spec.allRemotes) }
             .onSuccess {
                 FetchTimes.record(directory.path, fetchedRemoteNames(spec.remote, spec.allRemotes))
@@ -52,91 +43,44 @@ internal fun performFetch(spec: GitFetchDialog.GitFetchSpec, project: Project) {
 }
 
 /**
- * Factory action for fetching from Git remote for a specific repository.
- * Used in log context menu where a single repo is known.
- * Skips the dialog when there is only one remote (nothing to choose).
+ * Which repositories (and, for Push, which revision) a registered Fetch/Push acts on.
+ *
+ * Invoked from a context menu with a single-repo log selection, the action is scoped to that selection's repo, and a
+ * single selected change also scopes the default push to that change's ancestry (`-r`, [revision]). Everywhere else
+ * (toolbar, VCS menu, keymap - or an ambiguous cross-repo selection) it covers [all] repos, unscoped.
  */
-fun gitFetchAction(project: Project, repo: JujutsuRepository?) =
-    nullAndDumbAwareAction(repo, "log.action.git.fetch", AllIcons.Vcs.Fetch) {
-        runInBackground {
-            val data = GitFetchDialog.loadDialogData(target)
-            if (data.remotes.isEmpty()) {
-                runLater { noRemoteNotification(project) }
-                return@runInBackground
-            }
-            if (data.remotes.size == 1) {
-                performFetch(GitFetchDialog.GitFetchSpec(listOf(target), remote = null, allRemotes = false), project)
-                return@runInBackground
-            }
-            runLater {
-                val dialog = GitFetchDialog(project, mapOf(target to data))
-                if (!dialog.showAndGet()) return@runLater
-                performFetch(dialog.result ?: return@runLater, project)
-            }
-        }
-    }
+internal data class RemoteActionScope(val repos: List<JujutsuRepository>, val revision: Revision?)
+
+internal fun remoteActionScope(all: Collection<JujutsuRepository>, entries: List<LogEntry>, fromContextMenu: Boolean) =
+    entries.uniqueRepo.takeIf { fromContextMenu }
+        // A multi-selection leaves revision null, same as no selection: -r only scopes a single commit's ancestry.
+        ?.let { repo -> RemoteActionScope(listOf(repo), entries.singleOrNull()?.id) }
+        ?: RemoteActionScope(all.toList(), revision = null)
 
 /**
- * Factory action for pushing to Git remote for a specific repository.
- * Loads remotes/bookmarks off EDT, then opens the push dialog.
- * @param entries The log selection this Push was invoked from (context menu only — the toolbar/
- *   VCS-menu button is a different action, [GitPushAction]). Empty selection or the working-copy
- *   row alone behave as before this parameter existed: bookmarks aren't revision-scoped, and the
- *   "create bookmark for change" scope offers `@`/`@-`. A single non-`@` selection scopes
- *   bookmarks to that revision's ancestry and offers just that change. A multi-selection (always
- *   single-repo here — [repo] is `null` and this whole action is disabled otherwise, see
- *   [in.kkkev.jjidea.ui.log.JujutsuLogContextMenuActions]) offers pushing all selected changes at
- *   once via repeated `--change` flags (jj-idea-ikof).
+ * True when Fetch/Push can't do anything: remotes have loaded and none of [repos] has one. While the cache is still
+ * cold ([remotesLoaded] false) the actions stay enabled rather than flash disabled. Reads only cached state, so it's
+ * safe from `update()` (see [JujutsuRepository.cachedGitRemotes]).
  */
-fun gitPushAction(project: Project, repo: JujutsuRepository?, entries: List<LogEntry> = emptyList()) =
-    nullAndDumbAwareAction(repo, "log.action.git.push", AllIcons.Vcs.Push) {
-        // -r only ever scopes the DEFAULT (tracking-bookmarks) push to a single commit's
-        // ancestry, exactly as before this action started also accepting multi-selection: a
-        // multi-selection leaves it null, same as no selection at all.
-        val revision = entries.singleOrNull()?.id
+internal fun noRemotesToUse(repos: List<JujutsuRepository>, remotesLoaded: Boolean): Boolean =
+    repos.all { it.cachedGitRemotes.isEmpty() } && remotesLoaded
 
-        // Load remotes and bookmarks off EDT, then show dialog on EDT
-        runInBackground {
-            val data = GitPushDialog.loadDialogData(target, revision)
-            if (data.remotes.isEmpty()) {
-                runLater {
-                    JujutsuNotifications.notify(
-                        project,
-                        JujutsuBundle.message("action.git.no.remote.title"),
-                        JujutsuBundle.message("action.git.no.remote.message"),
-                        NotificationType.WARNING
-                    )
-                }
-                return@runInBackground
-            }
+/** Why Fetch/Push is disabled for [repos] (see [noRemotesToUse]); names the repo when there's exactly one. */
+internal fun noRemotesReason(repos: List<JujutsuRepository>): String =
+    repos.singleOrNull()
+        ?.let { JujutsuBundle.message("action.git.no.remote.disabled.repo", it.displayName) }
+        ?: JujutsuBundle.message("action.git.no.remote.disabled")
 
-            // Wrapped in runRecoverable (jj-idea-b65g): changeTargetsFor reads target.workingCopy,
-            // which throws if target's workspace is stale - offer the remedy and reopen the
-            // dialog once it's applied, rather than dropping this Push invocation on the floor.
-            runRecoverable(project) {
-                val changeTargets = changeTargetsFor(target, entries)
-                val defaultScope = GitPushDialog.parsePushScope(
-                    JujutsuSettings.getInstance(project).state.defaultPushScope
-                )
+/** Scope + availability for the registered Fetch/Push `update()`: null when enabled, else the reason. */
+internal fun remoteActionUnavailableReason(project: Project, e: AnActionEvent): String? {
+    val repos = remoteActionScope(project.initialisedJujutsuRepositories, e.logEntries, e.isFromContextMenu).repos
+    val unavailable = repos.isNotEmpty() && noRemotesToUse(repos, project.stateModel.gitRemotes.hasLoaded)
+    return noRemotesReason(repos).takeIf { unavailable }
+}
 
-                runLater {
-                    val dialog = GitPushDialog(
-                        project,
-                        mapOf(target to data),
-                        target,
-                        changeTargets = changeTargets,
-                        changeTargetsRepo = target,
-                        defaultScope = defaultScope
-                    )
-                    if (!dialog.showAndGet()) return@runLater
-
-                    val spec = dialog.result ?: return@runLater
-
-                    checkAndPush(spec, project, revision)
-                }
-            }
-        }
-    }
+/** The repo's name when the project has several repos (so a push/fetch says which one it hits), else null. */
+internal fun repoLabel(project: Project, repo: JujutsuRepository): String? =
+    repo.displayName.takeIf { project.initialisedJujutsuRepositories.size > 1 }
 
 /**
  * The targets for the push dialog's "create bookmark(s) for change(s)" scope
@@ -244,7 +188,11 @@ private fun performPush(spec: GitPushDialog.GitPushSpec, project: Project, revis
             )
         }
         .onFailure { tellUser("action.git.push.error") }
-        .executeWithProgress(project, JujutsuBundle.message("progress.git.push"))
+        .executeWithProgress(
+            project,
+            repoLabel(project, spec.repo)?.let { JujutsuBundle.message("progress.git.push.repo", it) }
+                ?: JujutsuBundle.message("progress.git.push")
+        )
 }
 
 // jj writes "Nothing changed." (and similar no-op notices) to stderr even on a successful
