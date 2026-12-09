@@ -453,7 +453,23 @@ fun TextCanvas.appendSummaryAndStatuses(entry: LogEntry, danglingHeadClosest: Cl
     append("\n")
 
     appendSummary(entry)
+    appendStatuses(entry, danglingHeadClosest, prefix = " ", suffix = "\n")
+}
 
+fun LogEntry.hasStatuses(danglingHeadClosest: ClosestBookmarks? = null): Boolean =
+    isWorkingCopy ||
+        danglingHeadClosest != null ||
+        hasConflict ||
+        emptiness != Emptiness.NOT_EMPTY ||
+        isDivergent ||
+        immutable
+
+fun TextCanvas.appendStatuses(
+    entry: LogEntry,
+    danglingHeadClosest: ClosestBookmarks? = null,
+    prefix: String = "",
+    suffix: String = ""
+): Boolean {
     val statusParts = mutableListOf<TextCanvas.() -> Unit>()
     if (entry.isWorkingCopy) {
         statusParts.add {
@@ -496,11 +512,11 @@ fun TextCanvas.appendSummaryAndStatuses(entry: LogEntry, danglingHeadClosest: Cl
             append(message("status.immutable"))
         }
     }
-    if (statusParts.isNotEmpty()) {
-        append(" ")
-        appendBracket(statusParts)
-        append("\n")
-    }
+    if (statusParts.isEmpty()) return false
+    if (prefix.isNotEmpty()) append(prefix)
+    appendBracket(statusParts)
+    if (suffix.isNotEmpty()) append(suffix)
+    return true
 }
 
 /**

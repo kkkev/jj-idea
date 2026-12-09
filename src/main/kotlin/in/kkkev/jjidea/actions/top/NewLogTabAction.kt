@@ -7,7 +7,6 @@ import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import `in`.kkkev.jjidea.JujutsuBundle
 import `in`.kkkev.jjidea.settings.JujutsuSettings
-import `in`.kkkev.jjidea.settings.LogWindowConfig
 import `in`.kkkev.jjidea.ui.log.JujutsuCustomLogTabManager
 import `in`.kkkev.jjidea.vcs.isJujutsu
 import java.util.UUID
@@ -29,9 +28,10 @@ class NewLogTabAction : DumbAwareAction(
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
         val name = nextDefaultTabName(project)
-        val config = LogWindowConfig(id = UUID.randomUUID().toString(), name = name)
+        val settings = JujutsuSettings.getInstance(project)
+        val config = settings.newLogWindowConfig(id = UUID.randomUUID().toString(), name = name)
         // Inherit column widths from the default window so the new tab starts consistently configured.
-        JujutsuSettings.getInstance(project)
+        settings
             .logWindows()
             .firstOrNull { it.id == JujutsuSettings.DEFAULT_LOG_WINDOW_ID }
             ?.columnWidths

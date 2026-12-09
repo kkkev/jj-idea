@@ -287,7 +287,13 @@ class JujutsuCommitDetailsPanel(private val project: Project) : JPanel(BorderLay
      * Build HTML for one or more commit details.
      * Multiple entries are separated by <hr> dividers, capped at MAX_DISPLAYED_COMMITS.
      */
-    private fun buildCommitHtml(entries: List<LogEntry>) = htmlString(
+    private fun buildCommitHtml(entries: List<LogEntry>): String {
+        JujutsuLogPresentationCustomizer.customCommitDetailsHtml(project, entries, ::danglingHeadClosest)
+            ?.let { return it }
+        return buildDefaultCommitHtml(entries)
+    }
+
+    private fun buildDefaultCommitHtml(entries: List<LogEntry>) = htmlString(
         linkifier = IssueLinkifier(IssueNavigationConfiguration.getInstance(project))
     ) {
         val displayed = entries.take(MAX_DISPLAYED_COMMITS)
