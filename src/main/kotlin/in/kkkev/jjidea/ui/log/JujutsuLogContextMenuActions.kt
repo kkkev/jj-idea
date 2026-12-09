@@ -46,6 +46,8 @@ interface DefaultClickAction
  * Provides actions like Copy Change ID, Copy Description, New Change From This, etc.
  */
 object JujutsuLogContextMenuActions {
+    const val LOG_CONTEXT_MENU_GROUP_ID = "Jujutsu.Log.ContextMenu"
+
     /**
      * Create the action group for the context menu.
      * Different actions are shown depending on whether the selected entry is the working copy.
@@ -160,6 +162,10 @@ object JujutsuLogContextMenuActions {
         add(ManagedActions["Jujutsu.GitFetch"])
         add(ManagedActions["Jujutsu.GitPush"])
         entry?.let { add(openInRemoteGroup(it.repo, it.commitId, it.immutable)) }
+        ManagedActions[LOG_CONTEXT_MENU_GROUP_ID]?.let {
+            addSeparator()
+            add(it)
+        }
     }
 
     /**
