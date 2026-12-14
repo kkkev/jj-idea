@@ -3,6 +3,7 @@ package `in`.kkkev.jjidea.ui.log
 import com.intellij.ide.DataManager
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.ActionManager
+import com.intellij.openapi.actionSystem.ActionPlaces
 import com.intellij.openapi.actionSystem.DataSink
 import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.actionSystem.UiDataProvider
@@ -733,7 +734,8 @@ class JujutsuLogTable(
      */
     private fun showContextMenu(component: Component, x: Int, y: Int) {
         val actionGroup = JujutsuLogContextMenuActions.createActionGroup(project, selectedEntries)
-        val popupMenu = ActionManager.getInstance().createActionPopupMenu("Jujutsu.LogTable", actionGroup)
+        val popupMenu = ActionManager.getInstance()
+            .createActionPopupMenu(ActionPlaces.getPopupPlace("Jujutsu.LogTable"), actionGroup)
         popupMenu.setTargetComponent(this)
         popupMenu.component.show(component, x, y)
     }

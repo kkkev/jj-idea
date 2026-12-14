@@ -57,7 +57,9 @@ class JujutsuLogContextMenuActionsLiveSelectionTest {
             "Jujutsu.CopyDescription",
             // GitHub #135: users override/keymap these, so the menu must show the registered instances
             "Jujutsu.GitFetch",
-            "Jujutsu.GitPush"
+            "Jujutsu.GitPush",
+            // GitHub #68: extensible group for downstream plugin contributions
+            JujutsuLogContextMenuActions.LOG_CONTEXT_MENU_GROUP_ID
         ).forEach { (ids.contains(it)) shouldBe true }
     }
 

@@ -467,6 +467,10 @@
             class="in.kkkev.jjidea.ui.toolbar.JujutsuBookmarkToolbarWidget">
       <add-to-group group-id="MainToolbarLeft" anchor="last"/>
     </action>
+
+    <!-- Extensible groups for downstream plugins to contribute actions to Jujutsu menus (GitHub #68). -->
+    <group id="Jujutsu.Log.ContextMenu"/>
+    <group id="Jujutsu.FileHistory.AdditionalActions"/>
   </actions>
 
   <projectListeners>

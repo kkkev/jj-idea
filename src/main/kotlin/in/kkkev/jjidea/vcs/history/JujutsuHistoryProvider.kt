@@ -1,6 +1,8 @@
 package `in`.kkkev.jjidea.vcs.history
 
+import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.AnAction
+import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.openapi.project.Project
@@ -89,7 +91,8 @@ class JujutsuHistoryProvider(private val project: Project) : VcsHistoryProvider 
     override fun getAdditionalActions(refresher: Runnable): Array<AnAction> =
         arrayOf(
             ShowAllAffectedGenericAction.getInstance(),
-            ManagedActions[VcsActions.ACTION_COPY_REVISION_NUMBER]!!
+            ManagedActions[VcsActions.ACTION_COPY_REVISION_NUMBER]!!,
+            *additionalFileHistoryActions()
         )
 
     override fun isDateOmittable() = false
@@ -99,4 +102,30 @@ class JujutsuHistoryProvider(private val project: Project) : VcsHistoryProvider 
     override fun getHistoryDiffHandler() = JujutsuDiffFromHistoryHandler()
 
     override fun canShowHistoryFor(virtualFile: VirtualFile) = true
+}
+
+internal const val FILE_HISTORY_ADDITIONAL_ACTIONS_GROUP_ID =
+    "Jujutsu.FileHistory.AdditionalActions"
+
+internal fun additionalFileHistoryActions(
+    actionManager: ActionManager = ActionManager.getInstance()
+): Array<AnAction> {
+    val group = actionManager.getAction(FILE_HISTORY_ADDITIONAL_ACTIONS_GROUP_ID) as? DefaultActionGroup
+        ?: return emptyArray()
+    return flattenNonPopupActions(group, actionManager).toTypedArray()
+}
+
+internal fun flattenNonPopupActions(
+    group: DefaultActionGroup,
+    actionManager: ActionManager,
+    visited: MutableSet<DefaultActionGroup> = mutableSetOf()
+): List<AnAction> {
+    if (!visited.add(group)) return emptyList()
+    return group.getChildren(actionManager).flatMap { child ->
+        if (child is DefaultActionGroup && !child.isPopup) {
+            flattenNonPopupActions(child, actionManager, visited)
+        } else {
+            listOf(child)
+        }
+    }
 }
