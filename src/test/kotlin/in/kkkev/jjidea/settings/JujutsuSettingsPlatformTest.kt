@@ -1,6 +1,9 @@
 package `in`.kkkev.jjidea.settings
 
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.testFramework.ExtensionTestUtil
 import com.intellij.testFramework.junit5.TestApplication
 import com.intellij.testFramework.junit5.fixture.projectFixture
 import `in`.kkkev.jjidea.jj.JujutsuRepository
@@ -55,6 +58,37 @@ class JujutsuSettingsPlatformTest {
         val repo = mockRepo("/repo")
         settings.state.repositoryOverrides["/repo"] = RepositoryConfig(disableIgnoredFileScanning = false)
         settings.disableIgnoredFileScanning(repo) shouldBe false
+    }
+
+    @Test
+    fun `disableIgnoredFileScanning uses defaults provider between per-repo override and global default`() {
+        val disposable = Disposer.newDisposable()
+        try {
+            val provider = object : JujutsuSettingsDefaultsProvider {
+                override fun defaultDisableIgnoredFileScanning(
+                    project: Project,
+                    repo: JujutsuRepository
+                ): Boolean? = if (repo.directory.path == "/managed") true else null
+            }
+            ExtensionTestUtil.maskExtensions(
+                JujutsuSettingsDefaultsProvider.EP_NAME,
+                listOf(provider),
+                disposable
+            )
+            val settings = JujutsuSettings.getInstance(project.get())
+            settings.state.repositoryOverrides.clear()
+
+            settings.disableIgnoredFileScanning(mockRepo("/managed")) shouldBe true
+            settings.disableIgnoredFileScanning(mockRepo("/plain")) shouldBe false
+
+            // Explicit per-repo override wins over the provider default.
+            settings.state.repositoryOverrides["/managed"] =
+                RepositoryConfig(disableIgnoredFileScanning = false)
+            settings.disableIgnoredFileScanning(mockRepo("/managed")) shouldBe false
+        } finally {
+            JujutsuSettings.getInstance(project.get()).state.repositoryOverrides.clear()
+            Disposer.dispose(disposable)
+        }
     }
 
     // ── diffbaseStrategy / customDiffbaseRevset (jj-idea-fwea) ──────────────────

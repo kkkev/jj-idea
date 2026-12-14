@@ -50,6 +50,21 @@
   <depends>com.intellij.modules.platform</depends>
   <depends>com.intellij.modules.vcs</depends>
 
+  <extensionPoints>
+    <extensionPoint
+        qualifiedName="in.kkkev.jjidea.annotationCustomizer"
+        interface="in.kkkev.jjidea.vcs.annotate.JujutsuAnnotationCustomizer"
+        dynamic="true"/>
+    <extensionPoint
+        qualifiedName="in.kkkev.jjidea.logPresentationCustomizer"
+        interface="in.kkkev.jjidea.ui.log.JujutsuLogPresentationCustomizer"
+        dynamic="true"/>
+    <extensionPoint
+        qualifiedName="in.kkkev.jjidea.settingsDefaultsProvider"
+        interface="in.kkkev.jjidea.settings.JujutsuSettingsDefaultsProvider"
+        dynamic="true"/>
+  </extensionPoints>
+
   <extensions defaultExtensionNs="com.intellij">
     <applicationService serviceImplementation="in.kkkev.jjidea.settings.JujutsuApplicationSettings"/>
     <projectService serviceImplementation="in.kkkev.jjidea.vcs.ignore.JujutsuIgnoreService"/>
