@@ -7,6 +7,7 @@ import com.intellij.openapi.vcs.changes.SimpleContentRevision
 import com.intellij.testFramework.junit5.RunInEdt
 import com.intellij.testFramework.junit5.TestApplication
 import com.intellij.testFramework.junit5.fixture.projectFixture
+import com.intellij.ui.OnePixelSplitter
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
 import `in`.kkkev.jjidea.jj.ChangeId
@@ -14,7 +15,9 @@ import `in`.kkkev.jjidea.jj.CommitId
 import `in`.kkkev.jjidea.jj.Description
 import `in`.kkkev.jjidea.jj.LogEntry
 import `in`.kkkev.jjidea.ui.common.FileSelectionPanel
+import `in`.kkkev.jjidea.ui.components.DescriptionEditor
 import `in`.kkkev.jjidea.vcs.filePath
+import io.kotest.matchers.comparables.shouldBeGreaterThan
 import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -552,6 +555,33 @@ class SplitDialogTest {
         dialog.modeNoteText shouldNotContain "sibling"
         dialog.modeNoteText shouldNotContain "child commit"
         disposeDialog(dialog)
+    }
+
+    // ---- resizable description editors (jj-idea-jggv, GitHub #151) ----
+
+    private fun assertEditorsResizable(dialog: SplitDialog, vararg editors: DescriptionEditor) {
+        val splitters = editors.map { UIUtil.getParentOfType(OnePixelSplitter::class.java, it.component) }
+        splitters.forEach { it shouldNotBe null }
+        splitters.toSet().size shouldBe 1
+        val splitter = splitters.first()!!
+        splitter.isVertical shouldBe true
+        editors.forEach {
+            UIUtil.isAncestor(splitter.secondComponent, it.component) shouldBe true
+            it.component.maximumSize.height shouldBeGreaterThan JBUI.scale(1000)
+        }
+        disposeDialog(dialog)
+    }
+
+    @Test
+    fun `default mode description editors sit below a vertical splitter and are not height-capped`() {
+        val dialog = SplitDialog(project.get(), createEntry("src1"), emptyList())
+        assertEditorsResizable(dialog, dialog.parentDescriptionEditor, dialog.childDescriptionEditor)
+    }
+
+    @Test
+    fun `commit mode description editor sits below a vertical splitter and is not height-capped`() {
+        val dialog = SplitDialog(project.get(), createEntry("src1"), emptyList(), mode = SplitMode.COMMIT)
+        assertEditorsResizable(dialog, dialog.childDescriptionEditor)
     }
 
     // ---- commit mode (jj-idea-1ylp, GitHub #157) ----

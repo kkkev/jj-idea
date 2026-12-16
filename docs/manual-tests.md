@@ -737,6 +737,7 @@ The description field is a real commit-message editor (`ui/components/Descriptio
 - [ ] A long first line shows the subject-length inspection highlight, and a misspelled word shows a spellcheck squiggle
 - [ ] The toolbar's history button (Ctrl+E / Cmd+E) opens a popup of recently-used descriptions from other dialogs/changes; picking one previews it, Escape reverts, and it doesn't close the dialog
 - [ ] Enter inserts a newline (does not submit); Ctrl+Enter (Cmd+Enter) submits
+- [ ] The description editor opens about 6 lines tall in the lower part of the dialog. Dragging the divider above it up or down resizes it, resizing the dialog gives it the extra height, and the divider position is kept when the dialog is reopened (GitHub #151)
 
 #### Graph preview
 
@@ -871,6 +872,7 @@ Same dialog as "Split into New Parent" (same tick polarity), run in its commit m
 
 #### Descriptions
 
+- [ ] Both description editors open about 4–5 lines tall, below a draggable divider (Split into New Child/New Parent and Commit…, where Commit… has one editor). Dragging the divider resizes them, both editors grow equally, the file list and diff keep the rest, and the position is kept when the dialog is reopened (GitHub #151)
 - [ ] Both description fields are pre-populated with the source commit's description. Each editor has exactly **one** label above it ("Description for new commit (child of &lt;shortid&gt;)" / "Description for existing commit (&lt;shortid&gt;)" in the default mode), not two stacked lines. "Existing commit" is the same name used for that side everywhere in the dialog (preview pane title, summary line, hunk picker)
 - [ ] The new-commit description field appears **above** the existing-commit field (matching the new commit's position above the source in the log in the default, child mode). Editing the new-commit field updates the new commit; editing the existing-commit field updates the source commit
 - [ ] Both fields are real commit-message editors, not plain text areas: a long subject line is highlighted, misspellings get a spellcheck squiggle, and Enter inserts a newline (GitHub #46)

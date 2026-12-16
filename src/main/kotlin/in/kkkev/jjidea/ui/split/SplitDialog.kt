@@ -33,6 +33,7 @@ import `in`.kkkev.jjidea.vcs.filePath
 import java.awt.BorderLayout
 import java.awt.Dimension
 import java.awt.Font
+import java.awt.GridLayout
 import javax.swing.*
 
 /**
@@ -522,11 +523,20 @@ class SplitDialog(
             secondComponent = rightPanel
         }
 
-        val outer = JPanel(BorderLayout())
-        outer.add(splitter, BorderLayout.CENTER)
-        outer.add(createBottomSection(), BorderLayout.SOUTH)
-        outer.preferredSize = Dimension(JBUI.scale(960), JBUI.scale(600))
-        return outer
+        // Files/diff above, descriptions below, with a draggable divider so the user decides how to
+        // share height between them (GitHub #151, jj-idea-jggv). The position is remembered per mode:
+        // commit mode has one editor, the others two.
+        val splitterKey = if (isCommit) "commit.descriptionSplitter" else "descriptionSplitter"
+        val descriptionSplitter = OnePixelSplitter(
+            true,
+            "Jujutsu.SplitDialog.$splitterKey",
+            if (isCommit) 0.75f else 0.62f
+        ).apply {
+            firstComponent = splitter
+            secondComponent = createBottomSection()
+        }
+        descriptionSplitter.preferredSize = Dimension(JBUI.scale(960), JBUI.scale(680))
+        return descriptionSplitter
     }
 
     private fun createSourceSection() = JPanel().apply {
@@ -555,62 +565,56 @@ class SplitDialog(
     }
 
     private fun createBottomSection(): JPanel {
-        val panel = JPanel().apply {
-            layout = BoxLayout(this, BoxLayout.Y_AXIS)
-            border = JBUI.Borders.empty(8)
-        }
-
         val childBlock = descriptionBlock(childHeaderLabel, childDescriptionEditor)
         val parentBlock = descriptionBlock(parentHeaderLabel, parentDescriptionEditor)
 
-        if (isCommit) {
+        // Only the editors take extra height: they share the CENTER equally, while the Parallel
+        // checkbox keeps its natural height in SOUTH.
+        val blocks = when {
             // One description only: the committed (ticked) side. The new working copy stays
             // undescribed, so there is no "stays" editor to show.
-            panel.add(childBlock)
-        } else if (isNewParent) {
+            isCommit -> childBlock
             // parentHeaderLabel/parentDescriptionEditor is the *unticked* pane here, i.e. the
             // "Stays here" side - shown first (top) since it occupies the more-recent, unmoved
             // position, matching where it already sits in the log; childHeaderLabel/
             // childDescriptionEditor ("New commit") is the newly-inserted *older* parent, shown
             // second (bottom) to match its position one row further down the log.
-            panel.add(parentBlock)
-            panel.add(Box.createVerticalStrut(JBUI.scale(6)))
-            panel.add(childBlock)
-        } else {
+            isNewParent -> twoBlocks(parentBlock, childBlock)
             // New-commit description first: matches its position above the stays-here side in
             // the log when it's a child (default mode); an arbitrary but stable choice when it's
             // a sibling (--parallel), which has no "above" position of its own.
-            panel.add(childBlock)
-            panel.add(Box.createVerticalStrut(JBUI.scale(6)))
-            panel.add(parentBlock)
+            else -> twoBlocks(childBlock, parentBlock)
         }
 
-        if (!isCommit) {
-            panel.add(Box.createVerticalStrut(JBUI.scale(4)))
-
-            // Parallel checkbox.
-            parallelCheckBox.alignmentX = JPanel.LEFT_ALIGNMENT
-            panel.add(parallelCheckBox)
+        return JPanel(BorderLayout()).apply {
+            border = JBUI.Borders.empty(8)
+            add(blocks, BorderLayout.CENTER)
+            if (!isCommit) {
+                parallelCheckBox.alignmentX = JPanel.LEFT_ALIGNMENT
+                add(
+                    JPanel(BorderLayout()).apply {
+                        border = JBUI.Borders.emptyTop(4)
+                        add(parallelCheckBox, BorderLayout.WEST)
+                    },
+                    BorderLayout.SOUTH
+                )
+            }
         }
-
-        return panel
     }
 
-    private fun descriptionBlock(header: JComponent, editor: DescriptionEditor): JPanel {
-        header.alignmentX = JLabel.LEFT_ALIGNMENT
+    private fun twoBlocks(first: JComponent, second: JComponent) =
+        JPanel(GridLayout(2, 1, 0, JBUI.scale(6))).apply {
+            add(first)
+            add(second)
+        }
+
+    private fun descriptionBlock(header: JComponent, editor: DescriptionEditor): JPanel =
         // CommitMessage scrolls itself - no JBScrollPane wrapper needed, unlike the old JBTextArea.
-        editor.component.apply {
-            alignmentX = JPanel.LEFT_ALIGNMENT
-            preferredSize = Dimension(0, JBUI.scale(46))
-            maximumSize = Dimension(Int.MAX_VALUE, JBUI.scale(46))
+        // No fixed height: the editor fills whatever its block is given (GitHub #151).
+        JPanel(BorderLayout()).apply {
+            add(header, BorderLayout.NORTH)
+            add(editor.component, BorderLayout.CENTER)
         }
-        return JPanel().apply {
-            layout = BoxLayout(this, BoxLayout.Y_AXIS)
-            alignmentX = JPanel.LEFT_ALIGNMENT
-            add(header)
-            add(editor.component)
-        }
-    }
 
     // ---- Helpers ----
 

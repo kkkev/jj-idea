@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Description boxes in Split and Squash Into… were stuck at about two lines**: the description editors now open taller and fill the lower part of the dialog, with a draggable divider above them to resize (the position is remembered), and they grow when you resize the dialog. In Split, both editors share the extra height equally. ([#151](https://github.com/kkkev/jj-idea/issues/151))
 - **jj looked up in projects without Jujutsu, and killed over ssh**: opening a project with no Jujutsu repository no longer runs `jj` or shows missing/invalid-jj warnings; the check starts once a Jujutsu root is detected. The `jj --version` check now waits up to 60 s (was 5 s) and probes each candidate once, so jj behind ssh that needs first-connection authentication is no longer killed and re-prompted. Thanks to @arvindanekal for the original pull request. ([#159](https://github.com/kkkev/jj-idea/issues/159), [#169](https://github.com/kkkev/jj-idea/pull/169))
 - **Annotate tooltip covered the screen for long descriptions**: the Annotate gutter tooltip now shows at most the first 15 lines (1000 characters) of a commit description, ending in `…` when it is cut, instead of the whole message. ([#161](https://github.com/kkkev/jj-idea/issues/161))
 - **Row tooltip closed when selecting its text from a corner**: dragging to select text in a log row tooltip no longer dismisses it when the drag starts at one of the tooltip's rounded corners.

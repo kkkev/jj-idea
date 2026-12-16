@@ -209,7 +209,7 @@ class SquashIntoDialog(
 
     private var userEditedDescription = false
     private var loadGeneration = 0
-    private val descriptionEditor = DescriptionEditor(project).apply {
+    internal val descriptionEditor = DescriptionEditor(project).apply {
         Disposer.register(disposable, this)
     }
     private val deleteEmptyAndMoveCheckBox = JBCheckBox(
@@ -434,19 +434,18 @@ class SquashIntoDialog(
             add(createSectionLabel(pickerLabel))
         }
 
-        val bottomSection = JPanel().apply {
-            layout = BoxLayout(this, BoxLayout.Y_AXIS)
-            add(Box.createVerticalStrut(JBUI.scale(8)))
-            add(createSectionLabel(JujutsuBundle.message("dialog.squash.into.description")))
-            // CommitMessage scrolls itself - no JScrollPane wrapper needed, unlike the old JBTextArea.
-            descriptionEditor.component.apply {
-                alignmentX = JPanel.LEFT_ALIGNMENT
-                preferredSize = Dimension(0, JBUI.scale(80))
-                maximumSize = Dimension(Int.MAX_VALUE, JBUI.scale(80))
-            }
-            add(descriptionEditor.component)
-            add(deleteEmptyAndMoveCheckBox.apply { alignmentX = JPanel.LEFT_ALIGNMENT })
+        // CommitMessage scrolls itself - no JScrollPane wrapper needed. No fixed height: the editor
+        // fills the splitter's lower half (GitHub #151, jj-idea-jggv).
+        val bottomSection = JPanel(BorderLayout()).apply {
+            border = JBUI.Borders.emptyTop(8)
+            add(createSectionLabel(JujutsuBundle.message("dialog.squash.into.description")), BorderLayout.NORTH)
+            add(descriptionEditor.component, BorderLayout.CENTER)
+            add(
+                deleteEmptyAndMoveCheckBox.apply { alignmentX = JPanel.LEFT_ALIGNMENT },
+                BorderLayout.SOUTH
+            )
         }
+        val descriptionSplitter = OnePixelSplitter(true, "Jujutsu.SquashIntoDialog.descriptionSplitter", 0.75f)
 
         if (hasPredefinedCandidates) {
             // No search bar in this mode (autoLoad = false), so the picker's height is just the
@@ -487,13 +486,15 @@ class SquashIntoDialog(
             secondComponent = rightSide
         }
 
+        descriptionSplitter.firstComponent = centerContent
+        descriptionSplitter.secondComponent = bottomSection
+
         val wrapper = JPanel(BorderLayout()).apply {
             border = JBUI.Borders.empty(8)
             add(topSection, BorderLayout.NORTH)
-            add(centerContent, BorderLayout.CENTER)
-            add(bottomSection, BorderLayout.SOUTH)
+            add(descriptionSplitter, BorderLayout.CENTER)
         }
-        wrapper.preferredSize = Dimension(JBUI.scale(1150), JBUI.scale(650))
+        wrapper.preferredSize = Dimension(JBUI.scale(1150), JBUI.scale(720))
         return wrapper
     }
 
