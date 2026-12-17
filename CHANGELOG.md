@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Simplified Chinese**: menus, dialogs, settings, and notifications are shown in Simplified Chinese when the IDE language is 简体中文. Other languages, including English, are unchanged.
+
 ### Fixed
 - **jj looked up in projects without Jujutsu, and killed over ssh**: opening a project with no Jujutsu repository no longer runs `jj` or shows missing/invalid-jj warnings; the check starts once a Jujutsu root is detected. The `jj --version` check now waits up to 60 s (was 5 s) and probes each candidate once, so jj behind ssh that needs first-connection authentication is no longer killed and re-prompted. Thanks to @arvindanekal for the original pull request. ([#159](https://github.com/kkkev/jj-idea/issues/159), [#169](https://github.com/kkkev/jj-idea/pull/169))
 - **Annotate tooltip covered the screen for long descriptions**: the Annotate gutter tooltip now shows at most the first 15 lines (1000 characters) of a commit description, ending in `…` when it is cut, instead of the whole message. ([#161](https://github.com/kkkev/jj-idea/issues/161))
