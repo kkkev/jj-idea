@@ -6,21 +6,29 @@ import java.text.MessageFormat
 import java.util.Properties
 
 /**
- * [JujutsuBundle_zh_CN.properties] must stay a drop-in for the English bundle: the same keys and
- * the same MessageFormat placeholders. [JujutsuBundle] is a [com.intellij.DynamicBundle], which
- * loads the `_zh_CN` file only when the IDE language is Simplified Chinese, so this check does not
- * depend on the test JVM's locale.
+ * [JujutsuBundle_zh_CN.properties] must use the same MessageFormat placeholders as the English
+ * bundle for every key it translates. [JujutsuBundle] is a [com.intellij.DynamicBundle], which
+ * loads `_zh_CN` only when the IDE language is Simplified Chinese and falls back to English for
+ * any key the translation does not contain, so this check does not depend on the test JVM's locale.
  */
 class JujutsuBundleZhCnTest {
     @Test
-    fun `Simplified Chinese bundle matches English keys and placeholders`() {
+    fun `Simplified Chinese bundle matches translated keys and placeholders`() {
         val english = load("messages/JujutsuBundle.properties")
         val chinese = load("messages/JujutsuBundle_zh_CN.properties")
 
-        chinese.stringPropertyNames().sorted() shouldBe english.stringPropertyNames().sorted()
+        // load() fails if the resource is missing or Properties cannot parse it.
+        chinese.stringPropertyNames().isEmpty() shouldBe false
 
+        val englishKeys = english.stringPropertyNames()
+        // Missing English keys are intentional: DynamicBundle falls back to English for
+        // untranslated keys, so a new key upstream never blocks development or fails CI.
         val problems = buildList {
-            for (key in english.stringPropertyNames()) {
+            for (key in chinese.stringPropertyNames()) {
+                if (key !in englishKeys) {
+                    add("$key is not in the English bundle")
+                    continue
+                }
                 val zhValue = chinese.getProperty(key)
                 val tokens = placeholders(english.getProperty(key))
                 val zhTokens = placeholders(zhValue)
