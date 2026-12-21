@@ -20,6 +20,7 @@ dist/
 # Others
 hs_err_pid*.log
 .kotlin/
+.claude/*.local.json
 
 # Dolt database files (added by bd init)
 .dolt/
